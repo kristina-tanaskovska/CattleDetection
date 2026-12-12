@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Bell, Camera, Check, ChevronRight, CircleHelp, Clock3, CloudOff, Eye, Home, Languages, LogOut, Play, Settings, Shield, Signal, Smartphone, Video, Wifi, WifiOff, X } from 'lucide-vue-next'
 import type { AlertStatus, DetectionBox, Incident, MonitoringStatus, Page } from './types'
 import FeedPlayer from './components/FeedPlayer.vue'
-import { firebaseConfigured, onUser, login as firebaseLogin, logout as firebaseLogout, resetPassword as firebaseResetPassword, listenFarm, listenPreferences, registerPushToken, firebaseTestNotification, saveNotificationPreferences, saveFarmSettings, acknowledgeRemoteIncident } from './firebase'
+import { firebaseConfigured, authErrorMessage, onUser, login as firebaseLogin, logout as firebaseLogout, resetPassword as firebaseResetPassword, listenFarm, listenPreferences, registerPushToken, firebaseTestNotification, saveNotificationPreferences, saveFarmSettings, acknowledgeRemoteIncident } from './firebase'
 
 const page = ref<Page>('home')
 const farmName = ref(firebaseConfigured ? 'Моја фарма' : (localStorage.getItem('hw-farm') || 'Фарма Зелени Рид'))
@@ -42,6 +42,7 @@ const annotatedCameraUrl = ref('')
 const expectedHerdSize = ref(24)
 const isAdmin = ref(false)
 const user = ref<{ uid: string; email?: string | null } | null>(null)
+const demoSignedIn = ref(!firebaseConfigured && localStorage.getItem('hw-demo-session') === 'true')
 const email = ref('')
 const password = ref('')
 const loginError = ref('')
@@ -49,6 +50,7 @@ const busy = ref(false)
 const demoFeedUrl = import.meta.env.VITE_DEMO_VIDEO_URL || ''
 const activeFeedUrl = computed(() => streamMode.value === 'demo' ? demoFeedUrl : (overlay.value && annotatedCameraUrl.value ? annotatedCameraUrl.value : cameraUrl.value))
 const allowDetections = computed(() => demo.value ? streamMode.value === 'demo' : (streamMode.value === 'camera' && !!cameraUrl.value))
+const loginRequired = computed(() => firebaseConfigured ? !user.value : !demoSignedIn.value)
 let toastTimer = 0
 let heartbeat: number | undefined
 let stopAuth: (() => void) | undefined
@@ -133,13 +135,15 @@ async function preferenceChanged(which: 'enabled' | 'resolved') {
 async function submitLogin() {
   loginError.value = ''; busy.value = true
   try { await firebaseLogin(email.value, password.value) }
-  catch { loginError.value = 'Проверете ја е-поштата и лозинката, па обидете се повторно.' }
+  catch (error) { loginError.value = authErrorMessage(error) }
   finally { busy.value = false }
 }
+function enterDemo() { demoSignedIn.value = true; localStorage.setItem('hw-demo-session', 'true'); notify('Отворен е локалниот демо-режим. Ова не е Firebase најава.') }
+function exitDemo() { demoSignedIn.value = false; localStorage.removeItem('hw-demo-session'); page.value = 'home'; notify('Излеговте од демо-сесијата.') }
 async function forgottenPassword() {
   if (!email.value.trim()) { loginError.value = 'Внесете ја вашата е-пошта за да ви испратиме линк.'; return }
   try { await firebaseResetPassword(email.value); loginError.value = 'Линкот за промена на лозинката е испратен на вашата е-пошта.' }
-  catch { loginError.value = 'Не можеме да испратиме линк. Проверете ја е-поштата.' }
+  catch (error) { loginError.value = authErrorMessage(error) }
 }
 async function sendTestPush() {
   if (firebaseConfigured && user.value) {
@@ -194,15 +198,15 @@ onUnmounted(() => { window.removeEventListener('beforeinstallprompt', onInstall)
 <template>
   <div class="app-shell">
     <header class="topbar">
-      <a class="brand" href="#home" @click.prevent="go('home')"><span class="brand-mark"><Shield :size="23" stroke-width="2.4" /></span><span>HerdWatch<small>СЛЕДЕЊЕ НА СТАДОТО</small></span></a>
+      <a class="brand" href="#home" @click.prevent="go('home')"><span class="brand-mark"><Shield :size="23" stroke-width="2.4" /></span><span>Пасиште<small>СЛЕДЕЊЕ НА СТАДОТО</small></span></a>
       <div class="header-right"><span v-if="demo" class="demo-pill"><span></span> ДЕМО</span><span v-else class="connection-pill online"><i/> ПОВРЗАНО</span><button class="icon-button" aria-label="Известувања" @click="go('alerts')"><Bell :size="21"/><b v-if="unread" class="badge">{{ unread }}</b></button></div>
     </header>
 
     <main class="main-content">
-      <section v-if="firebaseConfigured && !user" class="login-card card">
-        <div class="login-logo"><Shield :size="30"/></div><p class="eyebrow">HERDWATCH</p><h1>Најавете се</h1><p class="login-intro">Внесете ја е-поштата и лозинката што ви ги даде администраторот на фармата.</p>
-        <form @submit.prevent="submitLogin"><label for="loginEmail">Е-пошта</label><input id="loginEmail" v-model="email" type="email" autocomplete="username" required placeholder="vas@farma.mk"/><label for="loginPassword">Лозинка</label><input id="loginPassword" v-model="password" type="password" autocomplete="current-password" required placeholder="Вашата лозинка"/><p v-if="loginError" class="login-error" role="status">{{ loginError }}</p><button class="primary-button" type="submit" :disabled="busy">{{ busy ? 'Се најавуваме…' : 'Најави се' }}</button></form>
-        <button class="text-button reset-link" @click="forgottenPassword">Ја заборавив лозинката</button>
+      <section v-if="loginRequired" class="login-card card">
+        <div class="login-logo"><Shield :size="30"/></div><p class="eyebrow">ПАСИШТЕ</p><h1>{{ firebaseConfigured ? 'Најавете се' : 'Влез во демо-режим' }}</h1>
+        <template v-if="firebaseConfigured"><p class="login-intro">Внесете ја е-поштата и лозинката што ви ги даде администраторот на фармата.</p><form @submit.prevent="submitLogin"><label for="loginEmail">Е-пошта</label><input id="loginEmail" v-model="email" type="email" autocomplete="username" required placeholder="vas@farma.mk"/><label for="loginPassword">Лозинка</label><input id="loginPassword" v-model="password" type="password" autocomplete="current-password" required placeholder="Вашата лозинка"/><p v-if="loginError" class="login-error" role="status">{{ loginError }}</p><button class="primary-button" type="submit" :disabled="busy">{{ busy ? 'Се најавуваме…' : 'Најави се' }}</button></form><button class="text-button reset-link" @click="forgottenPassword">Ја заборавив лозинката</button></template>
+        <template v-else><p class="demo-login-note"><strong>Firebase не е поврзан.</strong> Продолжете со пример-податоци за да го испробате интерфејсот. Оваа локална демо-сесија не проверува лозинка и не штити вистинска сметка.</p><button class="primary-button" @click="enterDemo">Продолжи како демо-корисник</button></template>
       </section>
       <template v-else>
       <template v-if="page === 'home'">
@@ -245,15 +249,15 @@ onUnmounted(() => { window.removeEventListener('beforeinstallprompt', onInstall)
         <section class="settings-group"><h2>Вашата фарма</h2><div class="setting-row"><div class="setting-icon"><Home :size="19"/></div><label class="setting-main" for="farmName">Име на фарма<small>Името што се прикажува на почетниот екран</small></label><input id="farmName" v-model="farmName" class="farm-input" aria-label="Име на фарма" maxlength="40" :disabled="!demo && !isAdmin"/></div></section>
         <section class="settings-group"><h2>Известувања</h2><button class="setting-row setting-button" role="switch" :aria-checked="notifications" @click="preferenceChanged('enabled')"><div class="setting-icon"><Bell :size="19"/></div><span class="setting-main">Известувања на уредот<small>Кога кравите се одвоени</small></span><span class="toggle" :class="{ on: notifications }"><i/></span></button><button class="setting-row setting-button" role="switch" :aria-checked="resolvedNotifications" @click="preferenceChanged('resolved')"><div class="setting-icon"><Check :size="19"/></div><span class="setting-main">Кога кравата ќе се врати<small>Известување за разрешен аларм</small></span><span class="toggle" :class="{ on: resolvedNotifications }"><i/></span></button></section>
         <section class="settings-group"><h2>Изглед</h2><button class="setting-row setting-button" role="switch" :aria-checked="overlay" @click="overlay = !overlay"><div class="setting-icon"><Eye :size="19"/></div><span class="setting-main">AI-ознаки на камерата<small>Прикажи рамки околу забележаните крави</small></span><span class="toggle" :class="{ on: overlay }"><i/></span></button><div class="setting-row"><div class="setting-icon"><Languages :size="19"/></div><span class="setting-main">Јазик<small>Јазик на апликацијата</small></span><span class="language-value">Македонски <ChevronRight :size="17"/></span></div></section>
-        <section class="settings-group"><h2>Апликација и помош</h2><button class="setting-row setting-button" @click="installApp"><div class="setting-icon"><Smartphone :size="19"/></div><span class="setting-main">Додај на почетен екран<small>Користи HerdWatch како апликација</small></span><span class="language-value">{{ installing ? 'Се отвора…' : 'Отвори' }} <ChevronRight :size="17"/></span></button><button class="setting-row setting-button" @click="modal = true"><div class="setting-icon"><CircleHelp :size="19"/></div><span class="setting-main">Помош и поддршка<small>Како да го користите HerdWatch</small></span><ChevronRight :size="18"/></button></section>
+        <section class="settings-group"><h2>Апликација и помош</h2><button class="setting-row setting-button" @click="installApp"><div class="setting-icon"><Smartphone :size="19"/></div><span class="setting-main">Додај на почетен екран<small>Користи Пасиште како апликација</small></span><span class="language-value">{{ installing ? 'Се отвора…' : 'Отвори' }} <ChevronRight :size="17"/></span></button><button class="setting-row setting-button" @click="modal = true"><div class="setting-icon"><CircleHelp :size="19"/></div><span class="setting-main">Помош и поддршка<small>Како да го користите Пасиште</small></span><ChevronRight :size="18"/></button></section>
         <section v-if="isAdmin" class="settings-group admin-settings"><h2>Поставки за администратор</h2><div class="admin-card card"><label for="expectedSize">Очекуван број крави</label><input id="expectedSize" v-model.number="expectedHerdSize" type="number" min="1" max="10000"/><label for="cameraName">Име на камерата</label><input id="cameraName" v-model="cameraName" maxlength="60"/><label for="cameraUrl">HTTPS адреса на камерата</label><input id="cameraUrl" v-model="cameraUrl" type="url" placeholder="https://kamera.example/stream.mjpeg"/><small>Поддржува MJPEG, JPG/PNG endpoint или MP4. Адресите мора да бидат HTTPS.</small><label for="annotatedCameraUrl">Означен пренос (изборно)</label><input id="annotatedCameraUrl" v-model="annotatedCameraUrl" type="url" placeholder="https://kamera.example/annotated.mjpeg"/><button class="primary-button" @click="saveAdminSettings">Зачувај поставки</button></div></section>
-        <div class="settings-footer"><span class="connection-pill" :class="connected ? 'online' : 'offline'"><i/>{{ demo ? 'Демо-режим' : (connected ? 'Следењето е активно' : 'Следењето не е достапно') }}</span><p v-if="demo">Приказ на пример-податоци. За вистинско следење потребно е поврзување со Firebase и камера.</p><button v-if="firebaseConfigured && user" class="logout-button" @click="firebaseLogout()"><LogOut :size="17"/> Одјави се</button></div>
+        <div class="settings-footer"><span class="connection-pill" :class="connected ? 'online' : 'offline'"><i/>{{ demo ? 'Демо-режим' : (connected ? 'Следењето е активно' : 'Следењето не е достапно') }}</span><p v-if="demo">Приказ на пример-податоци. За вистинско следење потребно е поврзување со Firebase и камера.</p><button v-if="firebaseConfigured && user" class="logout-button" @click="firebaseLogout()"><LogOut :size="17"/> Одјави се</button><button v-else-if="!firebaseConfigured && demoSignedIn" class="logout-button" @click="exitDemo"><LogOut :size="17"/> Излези од демо</button></div>
       </template>
       </template>
     </main>
 
-    <nav v-if="!firebaseConfigured || user" class="bottom-nav" aria-label="Главна навигација"><button :class="{ active: page === 'home' }" @click="go('home')"><Home/><span>Дома</span></button><button :class="{ active: page === 'live' }" @click="go('live')"><Video/><span>Камера</span></button><button :class="{ active: page === 'alerts' }" @click="go('alerts')"><span class="nav-icon"><Bell/><b v-if="unread" class="badge nav-badge">{{ unread }}</b></span><span>Аларми</span></button><button :class="{ active: page === 'settings' }" @click="go('settings')"><Settings/><span>Поставки</span></button></nav>
+    <nav v-if="!loginRequired" class="bottom-nav" aria-label="Главна навигација"><button :class="{ active: page === 'home' }" @click="go('home')"><Home/><span>Дома</span></button><button :class="{ active: page === 'live' }" @click="go('live')"><Video/><span>Камера</span></button><button :class="{ active: page === 'alerts' }" @click="go('alerts')"><span class="nav-icon"><Bell/><b v-if="unread" class="badge nav-badge">{{ unread }}</b></span><span>Аларми</span></button><button :class="{ active: page === 'settings' }" @click="go('settings')"><Settings/><span>Поставки</span></button></nav>
     <Transition><div v-if="toast" class="toast" role="status">{{ toast }}<button aria-label="Затвори" @click="toast = ''"><X :size="17"/></button></div></Transition>
-    <div v-if="modal" class="modal-scrim" @click.self="modal = false"><section class="help-modal card"><button class="modal-close" aria-label="Затвори" @click="modal = false"><X/></button><div class="help-mark"><CircleHelp :size="25"/></div><h2>Тука сме да помогнем</h2><p>HerdWatch ви известува кога кравите ќе се оддалечат од стадото.</p><ol><li>На почетниот екран проверете го статусот на стадото.</li><li>Во „Камера“ прегледајте го пасиштето.</li><li>Во „Аларми“ означете дека сте го виделе известувањето.</li></ol><p class="help-foot">За поддршка, обратете се кај администраторот на вашата фарма.</p><button class="primary-button" @click="modal = false">Разбирам</button></section></div>
+    <div v-if="modal" class="modal-scrim" @click.self="modal = false"><section class="help-modal card"><button class="modal-close" aria-label="Затвори" @click="modal = false"><X/></button><div class="help-mark"><CircleHelp :size="25"/></div><h2>Тука сме да помогнем</h2><p>Пасиште ви известува кога кравите ќе се оддалечат од стадото.</p><ol><li>На почетниот екран проверете го статусот на стадото.</li><li>Во „Камера“ прегледајте го пасиштето.</li><li>Во „Аларми“ означете дека сте го виделе известувањето.</li></ol><p class="help-foot">За поддршка, обратете се кај администраторот на вашата фарма.</p><button class="primary-button" @click="modal = false">Разбирам</button></section></div>
   </div>
 </template>

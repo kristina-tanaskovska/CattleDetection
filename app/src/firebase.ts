@@ -14,11 +14,12 @@ const config = {
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
-export const firebaseConfigured = import.meta.env.VITE_USE_FIREBASE === 'true' && Object.values(config).every(Boolean)
+const hasAuthConfig = Boolean(config.apiKey && config.authDomain && config.projectId && config.appId)
+export const firebaseConfigured = import.meta.env.VITE_USE_FIREBASE === 'true' && hasAuthConfig
 const app = firebaseConfigured ? initializeApp(config) : null
 export const auth = app ? getAuth(app) : null
 export const db = app ? getFirestore(app) : null
-const storage = app ? getStorage(app) : null
+const storage = app && config.storageBucket ? getStorage(app) : null
 if (app && import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === 'true') {
   const host = import.meta.env.VITE_EMULATOR_HOST || '127.0.0.1'
   connectAuthEmulator(getAuth(app), `http://${host}:9099`, { disableWarnings: true })
@@ -42,12 +43,21 @@ export async function login(email: string, password: string) {
   if (!auth) throw new Error('Firebase не е поставен.')
   return signInWithEmailAndPassword(auth, email.trim(), password)
 }
+export function authErrorMessage(error: unknown) {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : ''
+  if (code === 'auth/invalid-credential' || code === 'auth/user-not-found' || code === 'auth/wrong-password') return 'Е-поштата или лозинката не се точни.'
+  if (code === 'auth/too-many-requests') return 'Имаше премногу обиди. Почекајте малку и обидете се повторно.'
+  if (code === 'auth/network-request-failed') return 'Нема врска со серверот. Проверете го интернетот.'
+  if (code === 'auth/user-disabled') return 'Оваа сметка е исклучена. Обратете се кај администраторот.'
+  if (code === 'auth/invalid-email') return 'Внесете валидна е-пошта.'
+  return 'Најавата не успеа. Проверете ги податоците и обидете се повторно.'
+}
 export async function resetPassword(email: string) {
   if (!auth) throw new Error('Firebase не е поставен.')
   return sendPasswordResetEmail(auth, email.trim())
 }
 export async function logout() {
-  if (auth && app && db && await isSupported() && import.meta.env.VITE_FIREBASE_VAPID_KEY) {
+  if (auth && app && db && config.messagingSenderId && await isSupported() && import.meta.env.VITE_FIREBASE_VAPID_KEY) {
     try {
       const messaging = getMessaging(app)
       const registration = await navigator.serviceWorker.ready
@@ -122,7 +132,7 @@ export function listenFarm(uid: string, callbacks: {
 }
 
 export async function registerPushToken(uid: string) {
-  if (!app || !db || !('serviceWorker' in navigator) || !await isSupported() || !import.meta.env.VITE_FIREBASE_VAPID_KEY) throw new Error('Известувањата не се поддржани или не се поставени.')
+  if (!app || !db || !config.messagingSenderId || !('serviceWorker' in navigator) || !await isSupported() || !import.meta.env.VITE_FIREBASE_VAPID_KEY) throw new Error('Известувањата не се поддржани или не се поставени.')
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new Error('Дозволата не е одобрена.')
   const registration = await navigator.serviceWorker.ready
@@ -131,6 +141,6 @@ export async function registerPushToken(uid: string) {
   if (!token) throw new Error('Не може да се регистрира овој уред.')
   await setDoc(doc(db, 'deviceTokens', token), { userId: uid, token, platform: /android|iphone|ipad/i.test(navigator.userAgent) ? 'mobile' : 'web', createdAt: serverTimestamp(), lastUpdated: serverTimestamp() }, { merge: true })
   onMessage(messaging, message => {
-    if (message.notification && document.visibilityState === 'visible') new Notification(message.notification.title || 'HerdWatch', { body: message.notification.body, icon: '/icons/icon.svg' })
+    if (message.notification && document.visibilityState === 'visible') new Notification(message.notification.title || 'Пасиште', { body: message.notification.body, icon: '/icons/icon.svg' })
   })
 }

@@ -78,7 +78,7 @@ exports.sendTestNotification = onCall(async request => {
   const docs = await db.collection('deviceTokens').where('userId', '==', request.auth.uid).get()
   const tokens = docs.docs.map(doc => doc.data().token)
   if (!tokens.length) throw new HttpsError('failed-precondition', 'Нема регистриран уред за известување.')
-  await admin.messaging().sendEachForMulticast({ tokens, notification: { title: 'HerdWatch работи', body: 'Тест-известувањето е успешно.' }, data: { url: '/' } })
+  await admin.messaging().sendEachForMulticast({ tokens, notification: { title: 'Пасиште работи', body: 'Тест-известувањето е успешно.' }, data: { url: '/' } })
   return { sent: true }
 })
 

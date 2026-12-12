@@ -17,8 +17,8 @@ export default defineConfig(({ mode }) => {
     registerType: 'autoUpdate',
     includeAssets: ['icons/icon.svg'],
     manifest: {
-      name: 'HerdWatch — Следење на стадото',
-      short_name: 'HerdWatch',
+      name: 'Пасиште — Следење на стадото',
+      short_name: 'Пасиште',
       description: 'Следете го вашето стадо едноставно и сигурно.',
       theme_color: '#2e5939', background_color: '#f7f8f3', display: 'standalone',
       lang: 'mk', start_url: '/',

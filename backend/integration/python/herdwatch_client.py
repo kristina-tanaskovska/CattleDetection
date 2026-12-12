@@ -1,4 +1,4 @@
-"""Minimal client for publishing trusted AI monitoring events to HerdWatch."""
+"""Minimal client for publishing trusted AI monitoring events to Пасиште."""
 from __future__ import annotations
 
 import base64
