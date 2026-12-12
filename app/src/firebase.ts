@@ -91,13 +91,26 @@ export function listenFarm(uid: string, callbacks: {
   let stopCameras: (() => void) | undefined
   let stopStatus: (() => void) | undefined
   let stopIncidents: (() => void) | undefined
-  const stopMembership = onSnapshot(query(collection(db, 'farmMemberships'), where('userId', '==', uid)), snapshot => {
-    const member = snapshot.docs[0]?.data()
-    if (!member?.farmId) { callbacks.error(new Error('Вашата сметка сè уште не е поврзана со фарма.')); return }
-    const farmId = member.farmId as string
+  let activeFarmId = ''
+  let activeRole = ''
+  const stopProfile = onSnapshot(doc(db, 'users', uid), profile => {
+    const userData = profile.data()
+    const farmId = typeof userData?.farmId === 'string' ? userData.farmId : ''
+    const role = typeof userData?.role === 'string' ? userData.role : 'FARMER'
+    if (!farmId) {
+      if (activeFarmId) {
+        stopFarm?.(); stopCameras?.(); stopStatus?.(); stopIncidents?.()
+        activeFarmId = ''; activeRole = ''
+      }
+      callbacks.error(new Error('Оваа сметка сè уште нема поврзана снимка.'))
+      return
+    }
+    if (activeFarmId === farmId && activeRole === role) return
+    activeFarmId = farmId
+    activeRole = role
     stopFarm?.(); stopCameras?.(); stopStatus?.(); stopIncidents?.()
     stopFarm = onSnapshot(doc(db!, 'farms', farmId), farm => {
-      if (farm.exists()) callbacks.farm(farm.data().name || '', farmId, member.role || 'FARMER', Number(farm.data().expectedHerdSize) || 0)
+      if (farm.exists()) callbacks.farm(farm.data().name || '', farmId, role, Number(farm.data().expectedHerdSize) || 0)
       else callbacks.error(new Error('Фармата не е пронајдена.'))
     }, callbacks.error)
     stopCameras = onSnapshot(query(collection(db!, 'cameras'), where('farmId', '==', farmId)), cameras => {
@@ -119,7 +132,7 @@ export function listenFarm(uid: string, callbacks: {
       callbacks.incidents(items.sort((a, b) => b.detectedAt - a.detectedAt))
     }, callbacks.error)
   }, callbacks.error)
-  return () => { stopMembership(); stopFarm?.(); stopCameras?.(); stopStatus?.(); stopIncidents?.() }
+  return () => { stopProfile(); stopFarm?.(); stopCameras?.(); stopStatus?.(); stopIncidents?.() }
 }
 
 export async function registerPushToken(uid: string) {

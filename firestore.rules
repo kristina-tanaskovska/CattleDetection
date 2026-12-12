@@ -2,12 +2,17 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function isMember(farmId) { return signedIn() && exists(/databases/$(database)/documents/farmMemberships/$(farmId + '_' + request.auth.uid)); }
-    function isAdmin(farmId) { return isMember(farmId) && get(/databases/$(database)/documents/farmMemberships/$(farmId + '_' + request.auth.uid)).data.role == 'ADMINISTRATOR'; }
+    function isMember(farmId) { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.farmId == farmId; }
+    function isAdmin(farmId) { return isMember(farmId) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMINISTRATOR'; }
     match /users/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
-      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role == 'FARMER';
-      allow update: if signedIn() && request.auth.uid == uid && request.resource.data.role == resource.data.role;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'FARMER'
+        && request.resource.data.keys().hasOnly(['displayName', 'email', 'role', 'notificationPreferences', 'createdAt']);
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.farmId == resource.data.farmId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['notificationPreferences', 'preferredLanguage']);
       allow delete: if false;
     }
     match /farms/{farmId} {
@@ -15,10 +20,6 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
       allow update: if isAdmin(farmId);
       allow delete: if false;
-    }
-    match /farmMemberships/{membershipId} {
-      allow read: if signedIn() && resource.data.userId == request.auth.uid;
-      allow write: if false; // Membership changes are managed by trusted administrators.
     }
     match /cameras/{cameraId} {
       allow read: if isMember(resource.data.farmId);

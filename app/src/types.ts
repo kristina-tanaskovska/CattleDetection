@@ -7,15 +7,12 @@ export type SourceType = 'VIDEO' | 'CAMERA' | 'DRONE'
 export type FirestoreTime = number | string | Date | { toMillis(): number }
 export interface NotificationPreferences { enabled: boolean; resolved: boolean }
 export interface UserProfile {
-  id: string; displayName: string; email: string; role: UserRole; preferredLanguage: string
+  id: string; displayName: string; email: string; role: UserRole; farmId: string; preferredLanguage: string
   notificationPreferences: NotificationPreferences; createdAt: FirestoreTime
 }
 export interface Farm {
   id: string; name: string; ownerId: string; location?: string; expectedHerdSize: number
   createdAt: FirestoreTime
-}
-export interface FarmMembership {
-  id: string; farmId: string; userId: string; role: UserRole; createdAt: FirestoreTime
 }
 export interface Camera {
   id: string; farmId: string; name: string; streamUrl: string

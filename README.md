@@ -27,7 +27,7 @@ npm --prefix app run dev
 1. Вклучете Email/Password Authentication и создајте Firestore база во Firebase Console.
 2. Поставете го `.firebaserc` со project ID на Firebase.
 3. Објавете правила и Hosting со `firebase deploy`.
-4. Создајте Auth корисник и преку доверлив администраторски процес додајте `users`, `farms` и `farmMemberships` записи.
+4. За една сметка и една камера, создајте еден Auth корисник. Во Firestore поставете `users/{uid}` со `farmId` и `role`, една `farms/{farmId}` фарма и една `cameras/{cameraId}` камера со истиот `farmId`. Не е потребна посебна membership колекција.
 
 ## AI мониторинг
 
