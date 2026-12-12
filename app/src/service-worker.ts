@@ -6,9 +6,11 @@ import { initializeApp } from 'firebase/app'
 import { getMessaging, onBackgroundMessage } from 'firebase/messaging/sw'
 
 declare const __FIREBASE_CONFIG__: Record<string, string>
-const sw = globalThis as unknown as ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision?: string }> }
+const sw = globalThis as unknown as ServiceWorkerGlobalScope
 
-precacheAndRoute(sw.__WB_MANIFEST)
+// Workbox injects this placeholder during the production PWA build.
+// @ts-expect-error __WB_MANIFEST is replaced by vite-plugin-pwa.
+precacheAndRoute(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 void sw.skipWaiting()
 clientsClaim()
