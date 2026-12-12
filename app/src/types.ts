@@ -3,7 +3,7 @@ export type AlertStatus = 'DETECTED' | 'CONFIRMED' | 'ACKNOWLEDGED' | 'RESOLVED'
 export type MonitoringStatus = 'normal' | 'attention' | 'multiple' | 'offline' | 'waiting'
 export type MonitoringState = 'ONLINE' | 'OFFLINE' | 'RECONNECTING'
 export type UserRole = 'FARMER' | 'ADMINISTRATOR'
-export type SourceType = 'VIDEO' | 'SIMULATION' | 'CAMERA' | 'DRONE'
+export type SourceType = 'VIDEO' | 'CAMERA' | 'DRONE'
 export type FirestoreTime = number | string | Date | { toMillis(): number }
 export interface NotificationPreferences { enabled: boolean; resolved: boolean }
 export interface UserProfile {
@@ -12,13 +12,13 @@ export interface UserProfile {
 }
 export interface Farm {
   id: string; name: string; ownerId: string; location?: string; expectedHerdSize: number
-  createdAt: FirestoreTime; isDemo?: boolean
+  createdAt: FirestoreTime
 }
 export interface FarmMembership {
   id: string; farmId: string; userId: string; role: UserRole; createdAt: FirestoreTime
 }
 export interface Camera {
-  id: string; farmId: string; name: string; streamUrl: string; annotatedStreamUrl?: string
+  id: string; farmId: string; name: string; streamUrl: string
   status: MonitoringState; lastHeartbeat?: FirestoreTime; sourceType: SourceType
 }
 export interface HerdStatus {

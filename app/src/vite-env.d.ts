@@ -2,7 +2,6 @@
 
 interface ImportMetaEnv {
   readonly VITE_USE_FIREBASE: string
-  readonly VITE_DEMO_VIDEO_URL?: string
   readonly VITE_USE_EMULATORS?: string
   readonly VITE_EMULATOR_HOST?: string
   readonly VITE_FIREBASE_VAPID_KEY?: string

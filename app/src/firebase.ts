@@ -67,10 +67,10 @@ export async function saveNotificationPreferences(uid: string, enabled: boolean,
   if (!db) return
   await setDoc(doc(db, 'users', uid), { notificationPreferences: { enabled, resolved } }, { merge: true })
 }
-export async function saveFarmSettings(farmId: string, cameraId: string, values: { farmName: string; expectedHerdSize: number; cameraName: string; streamUrl: string; annotatedStreamUrl: string }) {
+export async function saveFarmSettings(farmId: string, cameraId: string, values: { farmName: string; expectedHerdSize: number; cameraName: string; streamUrl: string }) {
   if (!db) return
   await setDoc(doc(db, 'farms', farmId), { name: values.farmName, expectedHerdSize: values.expectedHerdSize }, { merge: true })
-  await setDoc(doc(db, 'cameras', cameraId), { id: cameraId, farmId, name: values.cameraName, streamUrl: values.streamUrl, annotatedStreamUrl: values.annotatedStreamUrl, sourceType: 'CAMERA' }, { merge: true })
+  await setDoc(doc(db, 'cameras', cameraId), { id: cameraId, farmId, name: values.cameraName, streamUrl: values.streamUrl, sourceType: 'CAMERA' }, { merge: true })
 }
 export async function firebaseTestNotification() {
   if (!app) throw new Error('Firebase не е поставен.')
@@ -82,8 +82,8 @@ export async function acknowledgeRemoteIncident(incidentId: string) {
 }
 
 export function listenFarm(uid: string, callbacks: {
-  farm: (farmName: string, farmId: string, role: string, expectedHerdSize: number, isDemo: boolean) => void
-  camera: (cameraId: string, cameraName: string, streamUrl: string, annotatedStreamUrl: string) => void
+  farm: (farmName: string, farmId: string, role: string, expectedHerdSize: number) => void
+  camera: (cameraId: string, cameraName: string, streamUrl: string) => void
   status: (cows: number, separated: number, connected: boolean, timestamp: number, reconnecting: boolean, detections: DetectionBox[]) => void
   incidents: (incidents: Incident[]) => void
   error: (error: Error) => void
@@ -99,12 +99,12 @@ export function listenFarm(uid: string, callbacks: {
     const farmId = member.farmId as string
     stopFarm?.(); stopCameras?.(); stopStatus?.(); stopIncidents?.()
     stopFarm = onSnapshot(doc(db!, 'farms', farmId), farm => {
-      if (farm.exists()) callbacks.farm(farm.data().name || 'Моја фарма', farmId, member.role || 'FARMER', Number(farm.data().expectedHerdSize) || 0, !!farm.data().isDemo)
+      if (farm.exists()) callbacks.farm(farm.data().name || '', farmId, member.role || 'FARMER', Number(farm.data().expectedHerdSize) || 0)
       else callbacks.error(new Error('Фармата не е пронајдена.'))
     }, callbacks.error)
     stopCameras = onSnapshot(query(collection(db!, 'cameras'), where('farmId', '==', farmId)), cameras => {
       const camera = cameras.docs[0]
-      if (camera) callbacks.camera(camera.id, camera.data().name || 'Камера', camera.data().streamUrl || '', camera.data().annotatedStreamUrl || '')
+      if (camera) callbacks.camera(camera.id, camera.data().name || 'Камера', camera.data().streamUrl || '')
     }, callbacks.error)
     stopStatus = onSnapshot(doc(db!, 'herdStatus', farmId), status => {
       const data = status.data()
