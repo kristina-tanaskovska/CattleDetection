@@ -11,5 +11,5 @@
 - `backend/integration/python/` — Python клиентот за испраќање на настани од системот за детекција.
 - `backend/models/` — моделот за детекција.
 - `backend/docs/` — документација за интеграцијата со gateway.
-- `firestore.rules` и `storage.rules` — правила за пристап до податоците и датотеките.
+- `firestore.rules` — правила за пристап до податоците.
 - `firebase.json` — конфигурација за Firebase Hosting и емулаторите.

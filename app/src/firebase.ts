@@ -3,14 +3,12 @@ import { connectAuthEmulator, getAuth, onAuthStateChanged, signInWithEmailAndPas
 import { collection, connectFirestoreEmulator, deleteDoc, doc, getFirestore, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
 import { deleteToken, getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging'
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions'
-import { connectStorageEmulator, getDownloadURL, getStorage, ref as storageRef } from 'firebase/storage'
 import type { DetectionBox, Incident } from './types'
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
@@ -19,12 +17,10 @@ export const firebaseConfigured = import.meta.env.VITE_USE_FIREBASE === 'true' &
 const app = firebaseConfigured ? initializeApp(config) : null
 export const auth = app ? getAuth(app) : null
 export const db = app ? getFirestore(app) : null
-const storage = app && config.storageBucket ? getStorage(app) : null
 if (app && import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === 'true') {
   const host = import.meta.env.VITE_EMULATOR_HOST || '127.0.0.1'
   connectAuthEmulator(getAuth(app), `http://${host}:9099`, { disableWarnings: true })
   connectFirestoreEmulator(getFirestore(app), host, 8080)
-  connectStorageEmulator(getStorage(app), host, 9199)
   connectFunctionsEmulator(getFunctions(app), host, 5001)
 }
 
@@ -118,14 +114,11 @@ export function listenFarm(uid: string, callbacks: {
       callbacks.status(data.detectedCowCount || 0, data.separatedCowCount || 0, data.monitoringStatus === 'ONLINE' && fresh, timestamp, data.monitoringStatus === 'RECONNECTING' && fresh, Array.isArray(data.detections) ? data.detections : [])
     }, callbacks.error)
     stopIncidents = onSnapshot(query(collection(db!, 'incidents'), where('farmId', '==', farmId)), snapshot => {
-      void Promise.all(snapshot.docs.map(async item => {
+      const items = snapshot.docs.map(item => {
         const data = item.data()
-        let screenshot: string | undefined
-        if (data.screenshotPath && storage) {
-          try { screenshot = await getDownloadURL(storageRef(storage, data.screenshotPath)) } catch { screenshot = undefined }
-        }
-        return { id: item.id, title: Number(data.separatedCowCount) > 1 ? 'Повеќе крави се одвоија од стадото' : 'Крава се одвои од стадото', farm: 'Вашата фарма', camera: data.cameraName || 'Камера кај пасиштето', trackingId: data.trackingId || '—', status: data.status || 'CONFIRMED', detectedAt: data.detectedAt?.toMillis?.() || Date.now(), durationMinutes: data.durationMinutes || 0, description: data.description || 'Крава се оддалечи од главното стадо.', screenshot, seen: !!data.acknowledgedAt } as Incident
-      })).then(items => callbacks.incidents(items.sort((a, b) => b.detectedAt - a.detectedAt)))
+        return { id: item.id, title: Number(data.separatedCowCount) > 1 ? 'Повеќе крави се одвоија од стадото' : 'Крава се одвои од стадото', farm: 'Вашата фарма', camera: data.cameraName || 'Камера кај пасиштето', trackingId: data.trackingId || '—', status: data.status || 'CONFIRMED', detectedAt: data.detectedAt?.toMillis?.() || Date.now(), durationMinutes: data.durationMinutes || 0, description: data.description || 'Крава се оддалечи од главното стадо.', seen: !!data.acknowledgedAt } as Incident
+      })
+      callbacks.incidents(items.sort((a, b) => b.detectedAt - a.detectedAt))
     }, callbacks.error)
   }, callbacks.error)
   return () => { stopMembership(); stopFarm?.(); stopCameras?.(); stopStatus?.(); stopIncidents?.() }

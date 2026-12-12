@@ -33,5 +33,5 @@ export interface DeviceToken {
 }
 export interface Incident {
   id: string; title: string; farm: string; camera: string; trackingId: string; status: AlertStatus
-  detectedAt: number; durationMinutes: number; description: string; screenshot?: string; seen: boolean
+  detectedAt: number; durationMinutes: number; description: string; seen: boolean
 }

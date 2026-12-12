@@ -6,7 +6,6 @@ const admin = require('firebase-admin')
 
 admin.initializeApp()
 const db = admin.firestore()
-const bucket = admin.storage().bucket()
 const ingestionSecret = defineSecret('AI_INGESTION_SECRET')
 
 exports.onIncidentCreated = onDocumentCreated('incidents/{incidentId}', async event => {
@@ -138,28 +137,12 @@ exports.aiIngest = onRequest({ secrets: [ingestionSecret], cors: false, maxInsta
     if (action === 'incident') {
       const incidentId = required(body.incidentId, 'incidentId')
       const ref = db.collection('incidents').doc(incidentId)
-      let image = null
-      let screenshotContentType = 'image/jpeg'
-      if (typeof body.screenshotBase64 === 'string') {
-        const mime = /^data:(image\/(?:jpeg|png));base64,/i.exec(body.screenshotBase64)?.[1] || body.screenshotMimeType || 'image/jpeg'
-        if (!['image/jpeg', 'image/png'].includes(mime)) return res.status(400).json({ error: 'Се прифаќаат само JPEG или PNG слики.' })
-        screenshotContentType = mime
-        image = Buffer.from(body.screenshotBase64.replace(/^data:image\/(?:jpeg|png);base64,/i, ''), 'base64')
-        if (image.length > 5 * 1024 * 1024) return res.status(413).json({ error: 'Сликата е поголема од 5 MB.' })
-      }
       const result = await db.runTransaction(async tx => {
         const existing = await tx.get(ref)
         if (existing.exists) return { created: false }
-        tx.create(ref, { id: incidentId, farmId, cameraId, trackingId: required(body.trackingId, 'trackingId'), type: body.type || 'SEPARATION', status: 'CONFIRMED', detectedAt: now, confirmedAt: now, acknowledgedAt: null, resolvedAt: null, durationMinutes: Math.max(0, Number(body.durationMinutes) || 0), separatedCowCount: Math.max(1, Math.floor(Number(body.separatedCowCount) || 1)), screenshotPath: null, notificationSentAt: null, description: String(body.description || 'Крава се оддалечи од главното стадо.').slice(0, 500) })
+        tx.create(ref, { id: incidentId, farmId, cameraId, trackingId: required(body.trackingId, 'trackingId'), type: body.type || 'SEPARATION', status: 'CONFIRMED', detectedAt: now, confirmedAt: now, acknowledgedAt: null, resolvedAt: null, durationMinutes: Math.max(0, Number(body.durationMinutes) || 0), separatedCowCount: Math.max(1, Math.floor(Number(body.separatedCowCount) || 1)), notificationSentAt: null, description: String(body.description || 'Крава се оддалечи од главното стадо.').slice(0, 500) })
         return { created: true }
       })
-      if (image) {
-        const existing = await ref.get()
-        if (existing.data()?.screenshotPath) return res.json({ ok: true, ...result, screenshotUploaded: true })
-        const path = `incidents/${farmId}/${incidentId}/snapshot.${screenshotContentType === 'image/png' ? 'png' : 'jpg'}`
-        await bucket.file(path).save(image, { metadata: { contentType: screenshotContentType } })
-        await ref.update({ screenshotPath: path })
-      }
       return res.json({ ok: true, ...result })
     }
     if (action === 'resolve') {

@@ -1,10 +1,7 @@
 """Minimal client for publishing trusted AI monitoring events to Пасиште."""
 from __future__ import annotations
 
-import base64
-import mimetypes
 import os
-from pathlib import Path
 import requests
 
 ENDPOINT = os.environ["HERDWATCH_INGEST_URL"]
@@ -36,8 +33,8 @@ def heartbeat(farm_id: str, camera_id: str, detected: int, separated: int,
 
 
 def report_separation(farm_id: str, camera_id: str, incident_id: str,
-                      tracking_id: str, screenshot: str | None = None,
-                      duration_minutes: int = 0, separated_count: int = 1) -> dict:
+                      tracking_id: str, duration_minutes: int = 0,
+                      separated_count: int = 1) -> dict:
     payload = {
         "action": "incident", "farmId": farm_id, "cameraId": camera_id,
         "incidentId": incident_id, "trackingId": tracking_id,
@@ -45,12 +42,6 @@ def report_separation(farm_id: str, camera_id: str, incident_id: str,
         "separatedCowCount": separated_count,
         "description": "Кравата се оддалечи од главното стадо.",
     }
-    if screenshot:
-        mime, _ = mimetypes.guess_type(screenshot)
-        if mime not in {"image/jpeg", "image/png"}:
-            raise ValueError("Screenshot must be JPEG or PNG.")
-        payload["screenshotBase64"] = base64.b64encode(Path(screenshot).read_bytes()).decode("ascii")
-        payload["screenshotMimeType"] = mime
     return publish(payload)
 
 
