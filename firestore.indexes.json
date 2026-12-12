@@ -1,0 +1,7 @@
+{
+  "indexes": [
+    { "collectionGroup": "incidents", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "farmId", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "detectedAt", "order": "DESCENDING" }] },
+    { "collectionGroup": "incidents", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "farmId", "order": "ASCENDING" }, { "fieldPath": "detectedAt", "order": "DESCENDING" }] }
+  ],
+  "fieldOverrides": []
+}

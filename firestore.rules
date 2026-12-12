@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMember(farmId) { return signedIn() && exists(/databases/$(database)/documents/farmMemberships/$(farmId + '_' + request.auth.uid)); }
+    function isAdmin(farmId) { return isMember(farmId) && get(/databases/$(database)/documents/farmMemberships/$(farmId + '_' + request.auth.uid)).data.role == 'ADMINISTRATOR'; }
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid && request.resource.data.role == 'FARMER';
+      allow update: if signedIn() && request.auth.uid == uid && request.resource.data.role == resource.data.role;
+      allow delete: if false;
+    }
+    match /farms/{farmId} {
+      allow read: if isMember(farmId);
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isAdmin(farmId);
+      allow delete: if false;
+    }
+    match /farmMemberships/{membershipId} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow write: if false; // Membership changes are managed by trusted administrators.
+    }
+    match /cameras/{cameraId} {
+      allow read: if isMember(resource.data.farmId);
+      allow create: if isAdmin(request.resource.data.farmId);
+      allow update: if isAdmin(resource.data.farmId) && request.resource.data.farmId == resource.data.farmId;
+      allow delete: if isAdmin(resource.data.farmId);
+    }
+    match /herdStatus/{farmId} {
+      allow read: if isMember(farmId);
+      allow write: if false; // Published by the authenticated ingestion function.
+    }
+    match /incidents/{incidentId} {
+      allow read: if isMember(resource.data.farmId);
+      allow create, update, delete: if false; // Lifecycle transitions are trusted service writes.
+    }
+    match /deviceTokens/{tokenId} {
+      allow read, delete: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if signedIn() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
+    }
+  }
+}
