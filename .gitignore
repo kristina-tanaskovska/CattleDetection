@@ -1,14 +1,13 @@
 node_modules/
 dist/
-.firebase/
 .env
 .env.*
 !.env.example
-.firebaserc
-firebase-debug.log
-firebase-debug.*.log
 *.tsbuildinfo
 __pycache__/
 .venv/
 venv/
 *.py[cod]
+backend/data/
+results/
+.stack-data/

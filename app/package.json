@@ -1,15 +1,15 @@
 {
-  "name": "herdwatch",
+  "name": "pasishte",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "dev:all": "node dev-stack.mjs",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "firebase": "^13.4.0",
     "lucide-vue-next": "^0.468.0",
     "vue": "^3.5.13"
   },
@@ -19,9 +19,9 @@
     "typescript": "~5.7.2",
     "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0",
+    "vue-tsc": "^2.2.4",
     "workbox-core": "^7.3.0",
     "workbox-precaching": "^7.3.0",
-    "workbox-routing": "^7.3.0",
-    "vue-tsc": "^2.2.4"
+    "workbox-routing": "^7.3.0"
   }
 }

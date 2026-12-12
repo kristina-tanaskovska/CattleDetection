@@ -2,7 +2,7 @@
 
 Input: an Ultralytics *predict* run folder with images and labels/*.txt
        (class x_center y_center width height [confidence], normalized).
-Run:   python herd_alert.py --run-dir results/herd_input --beep
+Run:   python herd_alert_3d.py --run-dir results/herd_input --beep
 Default mode needs only NumPy/OpenCV. Optional depth models or a calibrated
 homography estimate the herd on a ground plane; depth models use clean images.
 """

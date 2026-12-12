@@ -1,0 +1,13 @@
+.git
+.stack-data
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/__pycache__
+**/.venv
+**/venv
+backend/data
+backend/models
+results
+*.py[cod]

@@ -1,0 +1,29 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    OMP_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libgomp1 libgl1 libglib2.0-0 libxcb1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir -r requirements.txt
+
+COPY backend/monitor.py backend/herd_alert_3d.py backend/video_herd_pipeline.py ./backend/
+RUN mkdir -p /app/.stack-data \
+    && python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')"
+
+ENV VIDEO_PATH=/app/.stack-data/drive-test-video.mp4 \
+    MODEL_PATH=/app/yolo11n.pt \
+    DRIVE_FOLDER_PATH=/app/.stack-data/drive-folder \
+    COW_CLASS_ID=19 \
+    MODEL_IMAGE_SIZE=640
+
+CMD ["uvicorn", "monitor:app", "--app-dir", "/app/backend", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

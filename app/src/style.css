@@ -8,3 +8,5 @@
 
 .incident-tracking{display:flex;align-items:center;gap:12px;padding:16px;border-radius:12px;background:#eef3eb;color:var(--forest);font-weight:700}.incident-tracking strong{margin-left:auto}.feed-image{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#17231c}
 .loading-spinner{width:30px;height:30px;border:3px solid #ffffff50;border-top-color:white;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+
+.brand-mark .cow-logo{width:39px;height:39px;display:block;object-fit:cover;border-radius:12px}
