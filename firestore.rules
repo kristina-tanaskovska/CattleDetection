@@ -32,7 +32,12 @@ service cloud.firestore {
     }
     match /incidents/{incidentId} {
       allow read: if isMember(resource.data.farmId);
-      allow create, update, delete: if false; // Lifecycle transitions are trusted service writes.
+      allow create, delete: if false; // Incident creation and resolution are trusted service writes.
+      allow update: if isMember(resource.data.farmId)
+        && resource.data.status in ['DETECTED', 'CONFIRMED']
+        && request.resource.data.status == 'ACKNOWLEDGED'
+        && request.resource.data.acknowledgedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acknowledgedAt']);
     }
     match /deviceTokens/{tokenId} {
       allow read, delete: if signedIn() && resource.data.userId == request.auth.uid;

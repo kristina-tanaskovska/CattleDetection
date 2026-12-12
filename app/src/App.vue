@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Bell, Check, ChevronRight, CircleHelp, Clock3, CloudOff, Eye, Home, Languages, LogOut, Settings, Shield, Signal, Smartphone, Video, WifiOff, X } from 'lucide-vue-next'
 import type { AlertStatus, DetectionBox, Incident, MonitoringStatus, Page } from './types'
 import FeedPlayer from './components/FeedPlayer.vue'
-import { firebaseConfigured, authErrorMessage, onUser, login as firebaseLogin, logout as firebaseLogout, resetPassword as firebaseResetPassword, listenFarm, listenPreferences, registerPushToken, firebaseTestNotification, saveNotificationPreferences, saveFarmSettings, acknowledgeRemoteIncident } from './firebase'
+import { firebaseConfigured, authErrorMessage, onUser, login as firebaseLogin, logout as firebaseLogout, resetPassword as firebaseResetPassword, listenFarm, listenPreferences, registerPushToken, saveNotificationPreferences, saveFarmSettings, acknowledgeRemoteIncident } from './firebase'
 
 const page = ref<Page>('home')
 const farmName = ref('')
@@ -95,23 +95,6 @@ async function forgottenPassword() {
   try { await firebaseResetPassword(email.value); loginError.value = 'Линкот за промена на лозинката е испратен на вашата е-пошта.' }
   catch (error) { loginError.value = authErrorMessage(error) }
 }
-async function sendTestPush() {
-  if (!user.value) { notify('Најавете се за да испратите тест-известување.'); return }
-  try {
-    await registerPushToken(user.value.uid)
-    await firebaseTestNotification()
-    notify('Тест-известувањето е испратено.')
-  } catch (error) {
-    const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : ''
-    if (code === 'functions/not-found' || code === 'functions/unavailable' || code === 'functions/internal') {
-      notify('Сервисот за известувања не е активен. Потребно е да се објават Cloud Functions на Firebase Blaze план.')
-    } else if (code === 'functions/failed-precondition') {
-      notify('Овој уред не е регистриран за известувања. Проверете ја дозволата за известувања и обидете се повторно.')
-    } else {
-      notify(error instanceof Error ? error.message : 'Не може да се испрати тест-известување.')
-    }
-  }
-}
 async function saveAdminSettings() {
   if (!isAdmin.value || !farmId.value || !cameraId.value) return
   if (cameraUrl.value) {
@@ -190,7 +173,7 @@ onUnmounted(() => { window.removeEventListener('beforeinstallprompt', onInstall)
         <div class="page-heading"><div><p class="eyebrow">{{ cameraName.toLocaleUpperCase('mk-MK') }}</p><h1>Пренос во живо</h1></div><span class="connection-pill" :class="connected ? 'online' : 'offline'"><i></i>{{ connected ? 'Поврзана' : reconnecting ? 'Се поврзува' : 'Исклучена' }}</span></div>
         <FeedPlayer :url="cameraUrl" :camera-name="cameraName" :connected="connected" :reconnecting="reconnecting" :overlay="overlay" :detections="detections" :allow-detections="!!cameraUrl" :timestamp="lastUpdated" />
         <div class="metric-row compact"><article class="metric-card"><span>Во стадото</span><strong>{{ displayedHerdCount }}</strong></article><article class="metric-card"><span>Избегани од стадото</span><strong :class="separated ? 'text-amber' : ''">{{ displayedSeparated }}</strong></article></div>
-        <button class="overlay-toggle" role="switch" :aria-checked="overlay" @click="overlay = !overlay"><span class="toggle" :class="{ on: overlay }"><i/></span><span><strong>AI-ознаки</strong><small>Обоени рамки на кравите</small></span><span class="push-right">{{ overlay ? 'Вклучени' : 'Исклучени' }}</span></button>
+        <button class="overlay-toggle" role="switch" :aria-checked="overlay" @click="overlay = !overlay"><span class="toggle" :class="{ on: overlay }"><i/></span><span><strong>Ознаки</strong><small>Обоени рамки на кравите</small></span><span class="push-right">{{ overlay ? 'Вклучени' : 'Исклучени' }}</span></button>
       </template>
 
       <template v-else-if="page === 'alerts'">
@@ -205,8 +188,8 @@ onUnmounted(() => { window.removeEventListener('beforeinstallprompt', onInstall)
       <template v-else>
         <div class="page-heading"><div><p class="eyebrow">ПРИЛАГОДИ ЈА АПЛИКАЦИЈАТА</p><h1>Поставки</h1></div><Settings :size="27" class="heading-icon"/></div>
         <section class="settings-group"><h2>Вашата фарма</h2><div class="setting-row"><div class="setting-icon"><Home :size="19"/></div><label class="setting-main" for="farmName">Име на фарма<small>Името што се прикажува на почетниот екран</small></label><input id="farmName" v-model="farmName" class="farm-input" aria-label="Име на фарма" maxlength="40" :disabled="!isAdmin"/></div></section>
-        <section class="settings-group"><h2>Известувања</h2><button class="setting-row setting-button" role="switch" :aria-checked="notifications" @click="preferenceChanged('enabled')"><div class="setting-icon"><Bell :size="19"/></div><span class="setting-main">Известувања на уредот<small>Кога кравите се одвоени</small></span><span class="toggle" :class="{ on: notifications }"><i/></span></button><button class="setting-row setting-button" role="switch" :aria-checked="resolvedNotifications" @click="preferenceChanged('resolved')"><div class="setting-icon"><Check :size="19"/></div><span class="setting-main">Кога кравата ќе се врати<small>Известување за разрешен аларм</small></span><span class="toggle" :class="{ on: resolvedNotifications }"><i/></span></button><button class="outline-button" @click="sendTestPush">Испрати тест-известување</button></section>
-        <section class="settings-group"><h2>Изглед</h2><button class="setting-row setting-button" role="switch" :aria-checked="overlay" @click="overlay = !overlay"><div class="setting-icon"><Eye :size="19"/></div><span class="setting-main">AI-ознаки на камерата<small>Прикажи рамки околу забележаните крави</small></span><span class="toggle" :class="{ on: overlay }"><i/></span></button><div class="setting-row"><div class="setting-icon"><Languages :size="19"/></div><span class="setting-main">Јазик<small>Јазик на апликацијата</small></span><span class="language-value">Македонски <ChevronRight :size="17"/></span></div></section>
+        <section class="settings-group"><h2>Известувања</h2><button class="setting-row setting-button" role="switch" :aria-checked="notifications" @click="preferenceChanged('enabled')"><div class="setting-icon"><Bell :size="19"/></div><span class="setting-main">Известувања на уредот<small>Кога кравите се одвоени</small></span><span class="toggle" :class="{ on: notifications }"><i/></span></button><button class="setting-row setting-button" role="switch" :aria-checked="resolvedNotifications" @click="preferenceChanged('resolved')"><div class="setting-icon"><Check :size="19"/></div><span class="setting-main">Кога кравата ќе се врати<small>Известување за разрешен аларм</small></span><span class="toggle" :class="{ on: resolvedNotifications }"><i/></span></button></section>
+        <section class="settings-group"><h2>Изглед</h2><button class="setting-row setting-button" role="switch" :aria-checked="overlay" @click="overlay = !overlay"><div class="setting-icon"><Eye :size="19"/></div><span class="setting-main">Ознаки на камерата<small>Прикажи рамки околу забележаните крави</small></span><span class="toggle" :class="{ on: overlay }"><i/></span></button><div class="setting-row"><div class="setting-icon"><Languages :size="19"/></div><span class="setting-main">Јазик<small>Јазик на апликацијата</small></span><span class="language-value">Македонски <ChevronRight :size="17"/></span></div></section>
         <section class="settings-group"><h2>Апликација и помош</h2><button class="setting-row setting-button" @click="installApp"><div class="setting-icon"><Smartphone :size="19"/></div><span class="setting-main">Додај на почетен екран<small>Користи Пасиште како апликација</small></span><span class="language-value">{{ installing ? 'Се отвора…' : 'Отвори' }} <ChevronRight :size="17"/></span></button><button class="setting-row setting-button" @click="modal = true"><div class="setting-icon"><CircleHelp :size="19"/></div><span class="setting-main">Помош и поддршка<small>Како да го користите Пасиште</small></span><ChevronRight :size="18"/></button></section>
         <section v-if="isAdmin" class="settings-group admin-settings"><h2>Поставки за администратор</h2><div class="admin-card card"><label for="expectedSize">Очекуван број крави</label><input id="expectedSize" v-model.number="expectedHerdSize" type="number" min="1" max="10000"/><label for="cameraName">Име на главната камера</label><input id="cameraName" v-model="cameraName" maxlength="60"/><label for="cameraUrl">HTTPS адреса на главниот пренос</label><input id="cameraUrl" v-model="cameraUrl" type="url"/><small>Адресата за пренос мора да користи HTTPS.</small><button class="primary-button" @click="saveAdminSettings">Зачувај поставки</button></div></section>
         <div class="settings-footer"><span class="connection-pill" :class="connected ? 'online' : 'offline'"><i/>{{ connected ? 'Следењето е активно' : 'Следењето не е достапно' }}</span><button v-if="user" class="logout-button" @click="firebaseLogout()"><LogOut :size="17"/> Одјави се</button></div>

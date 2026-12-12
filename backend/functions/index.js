@@ -1,101 +1,10 @@
-const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore')
 const { onRequest } = require('firebase-functions/v2/https')
-const { onCall, HttpsError } = require('firebase-functions/v2/https')
 const { defineSecret } = require('firebase-functions/params')
 const admin = require('firebase-admin')
 
 admin.initializeApp()
 const db = admin.firestore()
 const ingestionSecret = defineSecret('AI_INGESTION_SECRET')
-
-exports.onIncidentCreated = onDocumentCreated('incidents/{incidentId}', async event => {
-  const incident = event.data?.data()
-  if (!incident || !['CONFIRMED', 'DETECTED'].includes(incident.status)) return
-  const ref = event.data.ref
-  const claim = await db.runTransaction(async tx => {
-    const current = await tx.get(ref)
-    if (!current.exists || current.data().notificationSentAt || current.data().notificationClaimedAt) return false
-    tx.update(ref, { notificationClaimedAt: admin.firestore.FieldValue.serverTimestamp() })
-    return true
-  })
-  if (!claim) return
-  const members = await db.collection('farmMemberships').where('farmId', '==', incident.farmId).get()
-  const tokens = []
-  for (const member of members.docs) {
-    const profile = await db.collection('users').doc(member.data().userId).get()
-    const prefs = profile.data()?.notificationPreferences || {}
-    if (prefs.enabled === false) continue
-    const userTokens = await db.collection('deviceTokens').where('userId', '==', member.data().userId).get()
-    tokens.push(...userTokens.docs.map(doc => ({ token: doc.data().token, ref: doc.ref })))
-  }
-  let sentAt = null
-  if (tokens.length) {
-    const response = await admin.messaging().sendEachForMulticast({
-      tokens: tokens.map(item => item.token),
-      notification: { title: 'На кравата ѝ треба внимание', body: 'Една крава се оддалечи од главното стадо. Допрете за да ја видите камерата.' },
-      data: { incidentId: event.params.incidentId, farmId: incident.farmId, url: `/?incident=${event.params.incidentId}` },
-      webpush: { fcmOptions: { link: `/?incident=${event.params.incidentId}` } },
-    })
-    sentAt = admin.firestore.FieldValue.serverTimestamp()
-    response.responses.forEach((result, index) => {
-      if (!result.success && ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(result.error?.code)) tokens[index].ref.delete().catch(() => {})
-    })
-  }
-  await ref.update({ notificationSentAt: sentAt, notificationClaimedAt: admin.firestore.FieldValue.delete() })
-})
-
-exports.onIncidentResolved = onDocumentUpdated('incidents/{incidentId}', async event => {
-  const before = event.data?.before.data()
-  const after = event.data?.after.data()
-  if (!before || !after || before.status === 'RESOLVED' || after.status !== 'RESOLVED' || after.resolvedNotificationSentAt) return
-  const ref = event.data.after.ref
-  const claim = await db.runTransaction(async tx => {
-    const current = await tx.get(ref)
-    if (!current.exists || current.data().resolvedNotificationSentAt) return false
-    tx.update(ref, { resolvedNotificationSentAt: admin.firestore.FieldValue.serverTimestamp() })
-    return true
-  })
-  if (!claim) return
-  const members = await db.collection('farmMemberships').where('farmId', '==', after.farmId).get()
-  const tokens = []
-  for (const member of members.docs) {
-    const profile = await db.collection('users').doc(member.data().userId).get()
-    if (!profile.data()?.notificationPreferences?.resolved) continue
-    const docs = await db.collection('deviceTokens').where('userId', '==', member.data().userId).get()
-    tokens.push(...docs.docs.map(doc => doc.data().token))
-  }
-  if (tokens.length) await admin.messaging().sendEachForMulticast({
-    tokens,
-    notification: { title: 'Кравата се врати кај стадото', body: 'Алармот е разрешен.' },
-    data: { incidentId: event.params.incidentId, farmId: after.farmId, url: `/?incident=${event.params.incidentId}` },
-    webpush: { fcmOptions: { link: `/?incident=${event.params.incidentId}` } },
-  })
-})
-
-exports.sendTestNotification = onCall(async request => {
-  if (!request.auth) throw new HttpsError('unauthenticated', 'Потребно е да се најавите.')
-  const docs = await db.collection('deviceTokens').where('userId', '==', request.auth.uid).get()
-  const tokens = docs.docs.map(doc => doc.data().token)
-  if (!tokens.length) throw new HttpsError('failed-precondition', 'Нема регистриран уред за известување.')
-  await admin.messaging().sendEachForMulticast({ tokens, notification: { title: 'Пасиште работи', body: 'Тест-известувањето е успешно.' }, data: { url: '/' } })
-  return { sent: true }
-})
-
-exports.acknowledgeIncident = onCall(async request => {
-  if (!request.auth) throw new HttpsError('unauthenticated', 'Потребно е да се најавите.')
-  const incidentId = String(request.data?.incidentId || '')
-  if (!incidentId) throw new HttpsError('invalid-argument', 'Недостасува алармот.')
-  const ref = db.collection('incidents').doc(incidentId)
-  const incident = await ref.get()
-  if (!incident.exists) throw new HttpsError('not-found', 'Алармот не е пронајден.')
-  const membershipId = `${incident.data().farmId}_${request.auth.uid}`
-  const membership = await db.collection('farmMemberships').doc(membershipId).get()
-  if (!membership.exists) throw new HttpsError('permission-denied', 'Немате пристап до оваа фарма.')
-  if (['DETECTED', 'CONFIRMED'].includes(incident.data().status)) {
-    await ref.update({ status: 'ACKNOWLEDGED', acknowledgedAt: admin.firestore.FieldValue.serverTimestamp() })
-  }
-  return { acknowledged: true }
-})
 
 function requireSecret(req) {
   const actual = (req.get('authorization') || '').replace(/^Bearer\s+/i, '')
@@ -140,7 +49,7 @@ exports.aiIngest = onRequest({ secrets: [ingestionSecret], cors: false, maxInsta
       const result = await db.runTransaction(async tx => {
         const existing = await tx.get(ref)
         if (existing.exists) return { created: false }
-        tx.create(ref, { id: incidentId, farmId, cameraId, trackingId: required(body.trackingId, 'trackingId'), type: body.type || 'SEPARATION', status: 'CONFIRMED', detectedAt: now, confirmedAt: now, acknowledgedAt: null, resolvedAt: null, durationMinutes: Math.max(0, Number(body.durationMinutes) || 0), separatedCowCount: Math.max(1, Math.floor(Number(body.separatedCowCount) || 1)), notificationSentAt: null, description: String(body.description || 'Крава се оддалечи од главното стадо.').slice(0, 500) })
+        tx.create(ref, { id: incidentId, farmId, cameraId, trackingId: required(body.trackingId, 'trackingId'), type: body.type || 'SEPARATION', status: 'CONFIRMED', detectedAt: now, confirmedAt: now, acknowledgedAt: null, resolvedAt: null, durationMinutes: Math.max(0, Number(body.durationMinutes) || 0), separatedCowCount: Math.max(1, Math.floor(Number(body.separatedCowCount) || 1)), description: String(body.description || 'Крава се оддалечи од главното стадо.').slice(0, 500) })
         return { created: true }
       })
       return res.json({ ok: true, ...result })

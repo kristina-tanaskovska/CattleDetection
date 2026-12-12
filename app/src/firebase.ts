@@ -1,8 +1,7 @@
 import { initializeApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut, type User } from 'firebase/auth'
-import { collection, connectFirestoreEmulator, deleteDoc, doc, getFirestore, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore'
+import { collection, connectFirestoreEmulator, deleteDoc, doc, getFirestore, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore'
 import { deleteToken, getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging'
-import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions'
 import type { DetectionBox, Incident } from './types'
 
 const config = {
@@ -22,7 +21,6 @@ if (app && import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === 'true')
   const host = import.meta.env.VITE_EMULATOR_HOST || '127.0.0.1'
   connectAuthEmulator(getAuth(app), `http://${host}:9099`, { disableWarnings: true })
   connectFirestoreEmulator(getFirestore(app), host, 8080)
-  connectFunctionsEmulator(getFunctions(app), host, 5001)
 }
 
 export function onUser(callback: (user: User | null) => void) {
@@ -73,13 +71,12 @@ export async function saveFarmSettings(farmId: string, cameraId: string, values:
   await setDoc(doc(db, 'farms', farmId), { name: values.farmName, expectedHerdSize: values.expectedHerdSize }, { merge: true })
   await setDoc(doc(db, 'cameras', cameraId), { id: cameraId, farmId, name: values.cameraName, streamUrl: values.streamUrl, sourceType: 'CAMERA' }, { merge: true })
 }
-export async function firebaseTestNotification() {
-  if (!app) throw new Error('Firebase не е поставен.')
-  await httpsCallable(getFunctions(app), 'sendTestNotification')({})
-}
 export async function acknowledgeRemoteIncident(incidentId: string) {
-  if (!app) throw new Error('Firebase не е поставен.')
-  await httpsCallable(getFunctions(app), 'acknowledgeIncident')({ incidentId })
+  if (!db) throw new Error('Firebase не е поставен.')
+  await updateDoc(doc(db, 'incidents', incidentId), {
+    status: 'ACKNOWLEDGED',
+    acknowledgedAt: serverTimestamp(),
+  })
 }
 
 export function listenFarm(uid: string, callbacks: {

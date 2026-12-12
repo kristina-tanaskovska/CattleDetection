@@ -5,10 +5,10 @@
 ## Структура
 
 - `app/` — Vue, TypeScript, интерфејс и PWA.
-- `backend/functions/` — доверливи Firebase Cloud Functions за AI внес и известувања.
+- `backend/functions/` — код за претходниот AI внесен endpoint; не се вклучува во Spark deployment.
 - `backend/integration/python/` — Python клиент за AI мониторинг-сервисот.
 - `firestore.rules` и `firestore.indexes.json` — Firestore пристап и индекси.
-- `firebase.json` — Firebase Hosting, Functions и Emulator Suite конфигурација.
+- `firebase.json` — Firebase Hosting, Firestore и Emulator Suite конфигурација.
 
 ## Локално стартување
 
@@ -26,14 +26,12 @@ npm --prefix app run dev
 
 1. Вклучете Email/Password Authentication и создајте Firestore база во Firebase Console.
 2. Поставете го `.firebaserc` со project ID на Firebase.
-3. Инсталирајте Functions зависности: `npm --prefix backend/functions install`.
-4. Зачувајте `AI_INGESTION_SECRET` со `firebase functions:secrets:set AI_INGESTION_SECRET`.
-5. Објавете правила и Hosting со `firebase deploy --only firestore,hosting`. Cloud Functions бараат Blaze план; објавете ги со `firebase deploy --only functions` откако ќе го овозможите планот.
-6. Создајте Auth корисник и преку доверлив администраторски процес додајте `users`, `farms` и `farmMemberships` записи.
+3. Објавете правила и Hosting со `firebase deploy`.
+4. Создајте Auth корисник и преку доверлив администраторски процес додајте `users`, `farms` и `farmMemberships` записи.
 
 ## AI мониторинг
 
-Python сервисот испраќа heartbeat, incident и resolve настани кон `aiIngest`, користејќи ги `HERDWATCH_INGEST_URL` и `HERDWATCH_INGEST_SECRET`. Сервисот одредува кои крави се одвоени. Почетниот екран прикажува „Во стадото“ како `detectedCowCount - separatedCowCount`, и „Избегани од стадото“ како `separatedCowCount`.
+На Spark план Cloud Functions не се објавуваат. Кодот за директно поврзување на Azure Python сервисот со Firestore преку Firebase Admin SDK ќе се додаде посебно. Push-известувањата сè уште немаат услуга за испраќање. Сервисот одредува кои крави се одвоени. Почетниот екран прикажува „Во стадото“ како `detectedCowCount - separatedCowCount`, и „Избегани од стадото“ како `separatedCowCount`.
 
 Поставете една HTTPS адреса за главниот видео-пренос во администраторските поставки. Firestore носи само статус и метаподатоци, никогаш видео.
 
