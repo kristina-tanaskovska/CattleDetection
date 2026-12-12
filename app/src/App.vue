@@ -96,8 +96,21 @@ async function forgottenPassword() {
   catch (error) { loginError.value = authErrorMessage(error) }
 }
 async function sendTestPush() {
-  try { await firebaseTestNotification(); notify('Тест-известувањето е испратено.') }
-  catch (error) { notify(error instanceof Error ? error.message : 'Не може да се испрати тест-известување.') }
+  if (!user.value) { notify('Најавете се за да испратите тест-известување.'); return }
+  try {
+    await registerPushToken(user.value.uid)
+    await firebaseTestNotification()
+    notify('Тест-известувањето е испратено.')
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : ''
+    if (code === 'functions/not-found' || code === 'functions/unavailable' || code === 'functions/internal') {
+      notify('Сервисот за известувања не е активен. Потребно е да се објават Cloud Functions на Firebase Blaze план.')
+    } else if (code === 'functions/failed-precondition') {
+      notify('Овој уред не е регистриран за известувања. Проверете ја дозволата за известувања и обидете се повторно.')
+    } else {
+      notify(error instanceof Error ? error.message : 'Не може да се испрати тест-известување.')
+    }
+  }
 }
 async function saveAdminSettings() {
   if (!isAdmin.value || !farmId.value || !cameraId.value) return

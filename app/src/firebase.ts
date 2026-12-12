@@ -17,6 +17,7 @@ export const firebaseConfigured = import.meta.env.VITE_USE_FIREBASE === 'true' &
 const app = firebaseConfigured ? initializeApp(config) : null
 export const auth = app ? getAuth(app) : null
 export const db = app ? getFirestore(app) : null
+let foregroundMessageListenerRegistered = false
 if (app && import.meta.env.DEV && import.meta.env.VITE_USE_EMULATORS === 'true') {
   const host = import.meta.env.VITE_EMULATOR_HOST || '127.0.0.1'
   connectAuthEmulator(getAuth(app), `http://${host}:9099`, { disableWarnings: true })
@@ -133,7 +134,10 @@ export async function registerPushToken(uid: string) {
   const token = await getToken(messaging, { vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY, serviceWorkerRegistration: registration })
   if (!token) throw new Error('Не може да се регистрира овој уред.')
   await setDoc(doc(db, 'deviceTokens', token), { userId: uid, token, platform: /android|iphone|ipad/i.test(navigator.userAgent) ? 'mobile' : 'web', createdAt: serverTimestamp(), lastUpdated: serverTimestamp() }, { merge: true })
-  onMessage(messaging, message => {
-    if (message.notification && document.visibilityState === 'visible') new Notification(message.notification.title || 'Пасиште', { body: message.notification.body, icon: '/icons/icon.svg' })
-  })
+  if (!foregroundMessageListenerRegistered) {
+    onMessage(messaging, message => {
+      if (message.notification && document.visibilityState === 'visible') new Notification(message.notification.title || 'Пасиште', { body: message.notification.body, icon: '/icons/icon.svg' })
+    })
+    foregroundMessageListenerRegistered = true
+  }
 }
