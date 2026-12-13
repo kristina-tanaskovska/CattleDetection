@@ -1,0 +1,7 @@
+# Install into your existing cattle project virtual environment.
+# Ultralytics already exists there; required only for independent video mode.
+rtmlib
+onnxruntime
+numpy
+scipy
+opencv-python

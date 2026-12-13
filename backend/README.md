@@ -43,3 +43,16 @@ npm run dev:all
 `VIDEO_ACCESS_TOKEN` може да ги заштити видео и кадар API рутите. Ако го вклучите, reverse proxy-от или frontend интеграцијата треба правилно да го обезбеди токенот; за јавна продукција претпочитајте автентификуван proxy.
 
 За batch извештај со временски филтер и трагање, од root на проектот користете ја командата погоре со `video_herd_pipeline_filtered.py`.
+
+## Локална проверка на движењето на крава
+
+Новата страница „Здравје“ пушта експериментален скрининг на одењето врз локален клип. Анализаторот и неговите Python зависности се одвоени од редовниот FastAPI runtime. Во PowerShell креирајте ја изолираната околина и инсталирајте ги пакетите:
+
+```powershell
+& backend/.venv/Scripts/python.exe -m venv --system-site-packages backend/.health-venv
+& backend/.health-venv/Scripts/python.exe -m pip install -r backend/cattle_health/requirements.txt
+```
+
+Поставете `HEALTH_PYTHON` на `backend/.health-venv/Scripts/python.exe` и `HEALTH_VIDEO_PATH` на локалниот MP4 во `backend/.env`. Runner-от ги користи веќе инсталираните YOLO пакети од backend venv без да ги менува.
+
+Страницата го прикажува оригиналниот клип и, откако ќе се стартува анализата, MP4 со позициски ознаки и резиме по следена крава. Скринингот е истражувачки и не е ветеринарна дијагноза; краток или нејасен клип може да даде „недоволно докази“. Ограничувањата се опишани во `backend/cattle_health/README.md`.
