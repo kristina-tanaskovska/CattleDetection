@@ -19,7 +19,7 @@ import cv2
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from herd_alert_3d import Detection  # noqa: E402
+from backend.herd_alert import Detection  # noqa: E402
 
 
 def load_model(model_path: Path, cow_class: int | None):
@@ -55,6 +55,38 @@ def detect_frame(model, frame, imgsz: int, conf: float, cow_class: int | None) -
         x, y, width, height = map(float, box)
         detections.append(Detection(class_id, x, y, width, height, float(confidence)))
     return detections
+
+
+def track_frame(model, frame, imgsz: int, conf: float,
+                cow_class: int | None) -> tuple[list[Detection], list[int | None]]:
+    """Infer cattle and assign stable IDs with Ultralytics ByteTrack."""
+    options = dict(source=frame, device='cpu', imgsz=imgsz, conf=conf,
+                   verbose=False, persist=True, tracker='bytetrack.yaml')
+    if cow_class is not None:
+        options['classes'] = [cow_class]
+    result = model.track(**options)[0]
+    boxes = result.boxes
+    if boxes is None or len(boxes) == 0:
+        return [], []
+    ids = boxes.id.int().cpu().tolist() if boxes.id is not None else [None] * len(boxes)
+    detections = []
+    track_ids: list[int | None] = []
+    for box, class_id, confidence, track_id in zip(
+        boxes.xywh.cpu().tolist(), boxes.cls.cpu().tolist(),
+        boxes.conf.cpu().tolist(), ids,
+    ):
+        detections.append(Detection(int(class_id), *map(float, box), float(confidence)))
+        track_ids.append(int(track_id) if track_id is not None else None)
+    return detections, track_ids
+
+
+def reset_tracker(model) -> None:
+    """Clear ByteTrack identities when a looping source video restarts."""
+    predictor = getattr(model, 'predictor', None)
+    for tracker in getattr(predictor, 'trackers', ()):
+        reset = getattr(tracker, 'reset', None)
+        if reset:
+            reset()
 
 
 def extract_frames(video: Path, folder: Path, requested_fps: float) -> dict:

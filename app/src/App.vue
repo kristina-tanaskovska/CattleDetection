@@ -154,7 +154,7 @@ onUnmounted(() => { window.removeEventListener('beforeinstallprompt', onInstall)
         </section>
         <div class="metric-row">
           <article class="metric-card"><div class="metric-icon green"><Eye :size="20"/></div><span>Во стадото</span><strong>{{ displayedHerdCount }}</strong><small>{{ connected ? 'Крави во главното стадо' : hasCameraUpdate ? `Последен податок: ${lastUpdated}` : 'Нема податоци' }}</small></article>
-          <article class="metric-card"><div class="metric-icon" :class="separated ? 'amber' : 'sage'"><Bell :size="20"/></div><span>Крави надвор од стадото</span><strong :class="separated ? 'text-amber' : ''">{{ displayedSeparated }}</strong><small>{{ connected ? (separated ? 'Потребна е проверка' : 'Сите крави се во стадото') : hasCameraUpdate ? `Последен податок: ${lastUpdated}` : 'Нема податоци' }}</small></article>
+          <article class="metric-card"><div class="metric-icon" :class="separated ? 'amber' : 'sage'"><Bell :size="20"/></div><span>Надвор од стадото</span><strong :class="separated ? 'text-amber' : ''">{{ displayedSeparated }}</strong><small>{{ connected ? (separated ? 'Потребна е проверка' : 'Сите крави се во стадото') : hasCameraUpdate ? `Последен податок: ${lastUpdated}` : 'Нема податоци' }}</small></article>
         </div>
         <button class="primary-button live-cta" @click="go('live')"><Video :size="21"/> Прегледај во живо <ChevronRight :size="20" class="push-right"/></button>
         <section v-if="activeAlerts.length" class="recent-alert card"><div class="section-head"><h2>Потребно е внимание</h2><span class="pill critical">АКТИВЕН АЛАРМ</span></div><div class="recent-body"><div class="cow-avatar">🐄</div><div><h3>{{ activeAlerts[0].title }}</h3><p>{{ activeAlerts[0].trackingId }} <span class="dot-sep">·</span> {{ fmt(activeAlerts[0].detectedAt) }}</p></div></div><button class="outline-button" @click="openIncident(activeAlerts[0])">Погледни го алармот <ChevronRight :size="18"/></button></section>
@@ -164,7 +164,7 @@ onUnmounted(() => { window.removeEventListener('beforeinstallprompt', onInstall)
       <template v-else-if="page === 'live'">
         <div class="page-heading"><div><p class="eyebrow">{{ displayedCameraName.toLocaleUpperCase('mk-MK') }}</p><h1>Пренос во живо</h1></div></div>
         <FeedPlayer :url="cameraUrl" :feed-connected="backendReachable" :reconnecting="reconnecting" :refresh-interval-ms="annotatedFeed ? 500 : 4000" :timestamp="lastUpdated" />
-        <div class="metric-row compact"><article class="metric-card"><span>Во стадото</span><strong>{{ displayedHerdCount }}</strong></article><article class="metric-card"><span>Крави надвор од стадото</span><strong :class="separated ? 'text-amber' : ''">{{ displayedSeparated }}</strong></article></div>
+        <div class="metric-row compact"><article class="metric-card"><span>Во стадото</span><strong>{{ displayedHerdCount }}</strong></article><article class="metric-card"><span>Надвор од стадото</span><strong :class="separated ? 'text-amber' : ''">{{ displayedSeparated }}</strong></article></div>
       </template>
 
       <template v-else-if="page === 'alerts'">

@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import mimetypes
 import os
+import sys
 import threading
 import time
 import uuid
@@ -19,10 +20,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 
 BACKEND = Path(__file__).resolve().parent
+ROOT = BACKEND.parent
+sys.path.insert(0, str(ROOT))
 load_dotenv(BACKEND / ".env")
 
-from herd_alert_3d import Detection, analyze_herd, annotate
-from video_herd_pipeline import detect_frame, load_model
+from backend.herd_alert import Detection, HerdHistory, analyze_herd, annotate
+from video_herd_pipeline import load_model, reset_tracker, track_frame
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 log = logging.getLogger("herdwatch.monitor")
@@ -38,9 +41,16 @@ VIDEO_PATH = configured_path("VIDEO_PATH", BACKEND / "data" / "drive-test-video.
 MODEL_PATH = configured_path("MODEL_PATH", BACKEND / "models" / "best.pt")
 FRAME_INTERVAL_SECONDS = float(os.getenv("FRAME_INTERVAL_SECONDS", "0.5"))
 PLAYBACK_SPEED = float(os.getenv("PLAYBACK_SPEED", "1"))
-MIN_CONFIDENCE = float(os.getenv("MIN_CONFIDENCE", "0.25"))
+MIN_CONFIDENCE = float(os.getenv("MIN_CONFIDENCE", "0.30"))
 MODEL_IMAGE_SIZE = int(os.getenv("MODEL_IMAGE_SIZE", "1280"))
-MIN_HERD = int(os.getenv("MIN_HERD", "3"))
+MIN_HERD = int(os.getenv("MIN_HERD", "2"))
+HERD_MERGE_FACTOR = float(os.getenv("HERD_MERGE_FACTOR", "1.35"))
+HERD_DOMINANCE_RATIO = float(os.getenv("HERD_DOMINANCE_RATIO", "1.25"))
+HERD_MAX_LINK_BOX_DIAGS = float(os.getenv("HERD_MAX_LINK_BOX_DIAGS", "2.7"))
+HERD_SHAPE = os.getenv("HERD_SHAPE", "ellipse").strip().lower()
+HERD_ANCHOR = os.getenv("HERD_ANCHOR", "center").strip().lower()
+HERD_SWITCH_SECONDS = float(os.getenv("HERD_SWITCH_SECONDS", "1.0"))
+HERD_ALERT_DELAY_SECONDS = float(os.getenv("HERD_ALERT_DELAY_SECONDS", "0.5"))
 ALERT_CONSECUTIVE_FRAMES = int(os.getenv("ALERT_CONSECUTIVE_FRAMES", "3"))
 CLEAR_CONSECUTIVE_FRAMES = int(os.getenv("CLEAR_CONSECUTIVE_FRAMES", "3"))
 DRIVE_FILE_ID = os.getenv("GOOGLE_DRIVE_FILE_ID", "").strip()
@@ -141,7 +151,8 @@ def _publish_status(detections: list[dict[str, Any]], count: int, apart: int, st
 def _save_incident(outside_cows: list[dict[str, Any]], detected_count: int) -> str:
     incident_id = uuid.uuid4().hex[:16]
     cow = outside_cows[0]
-    tracking_id = f"cow-{cow['id']}"
+    identity = cow.get("track_id")
+    tracking_id = f"cow-{identity if identity is not None else cow['id']}"
     count = len(outside_cows)
     description = "Една крава се оддалечи од главното стадо." if count == 1 else f"{count} крави се оддалечија од главното стадо."
     title = "Крава се одвои од стадото" if count == 1 else f"{count} крави се одвоија од стадото"
@@ -172,8 +183,8 @@ def _resolve_incident(incident_id: str, duration_minutes: int) -> None:
         local_incidents[incident_id].update(updates)
 
 
-def _infer(model: Any, frame: np.ndarray) -> list[Detection]:
-    return detect_frame(model, frame, MODEL_IMAGE_SIZE, MIN_CONFIDENCE, COW_CLASS_ID)
+def _infer(model: Any, frame: np.ndarray) -> tuple[list[Detection], list[int | None]]:
+    return track_frame(model, frame, MODEL_IMAGE_SIZE, MIN_CONFIDENCE, COW_CLASS_ID)
 
 
 def _publish_frame(frame: np.ndarray, detections: list[Detection], analysis: dict[str, Any]) -> list[dict[str, Any]]:
@@ -188,7 +199,7 @@ def _publish_frame(frame: np.ndarray, detections: list[Detection], analysis: dic
     for cow in analysis["cows"]:
         x, y, box_width, box_height = cow["box_xywh_px"]
         boxes.append({
-            "trackingId": f"cow-{cow['id']}",
+            "trackingId": f"cow-{cow['track_id'] if cow.get('track_id') is not None else cow['id']}",
             "x": max(0.0, min(1.0, (x - box_width / 2) / width)),
             "y": max(0.0, min(1.0, (y - box_height / 2) / height)),
             "width": max(0.0, min(1.0, box_width / width)),
@@ -215,6 +226,8 @@ def _run_monitor() -> None:
         active_incident: str | None = None
         incident_started_at: float | None = None
         sampled = 0
+        history = HerdHistory(switch_seconds=HERD_SWITCH_SECONDS,
+                              alert_delay=HERD_ALERT_DELAY_SECONDS)
         while not stop_event.is_set():
             ok, frame = capture.read()
             if not ok:
@@ -224,13 +237,27 @@ def _run_monitor() -> None:
                 sampled = 0
                 consecutive_alerts = 0
                 consecutive_clear = 0
+                reset_tracker(model)
+                history = HerdHistory(switch_seconds=HERD_SWITCH_SECONDS,
+                                      alert_delay=HERD_ALERT_DELAY_SECONDS)
                 ok, frame = capture.read()
                 if not ok:
                     raise RuntimeError("Could not restart the test video")
             if sampled % frame_step == 0:
                 sample_started = time.monotonic()
-                detections = _infer(model, frame)
-                result = analyze_herd(detections, min_herd=MIN_HERD)
+                detections, track_ids = _infer(model, frame)
+                result = analyze_herd(
+                    detections,
+                    min_herd=MIN_HERD,
+                    merge_factor=HERD_MERGE_FACTOR,
+                    dominance_ratio=HERD_DOMINANCE_RATIO,
+                    max_link_box_diags=HERD_MAX_LINK_BOX_DIAGS,
+                    shape=HERD_SHAPE,
+                    anchor=HERD_ANCHOR,
+                    track_ids=track_ids,
+                    timestamp=time.monotonic(),
+                    history=history,
+                )
                 boxes = _publish_frame(frame, detections, result)
                 separated_count = len(result["outside_ids"]) if result["status"] == "alert" else 0
                 _publish_status(boxes, len(detections), separated_count, "ONLINE")
@@ -243,7 +270,7 @@ def _run_monitor() -> None:
                         active_incident = _save_incident(outside, len(detections))
                         incident_started_at = time.monotonic()
                         log.warning("Confirmed herd separation after %d consecutive samples; incident=%s", consecutive_alerts, active_incident)
-                else:
+                elif result["status"] == "ok":
                     consecutive_alerts = 0
                     if active_incident:
                         consecutive_clear += 1
@@ -254,6 +281,10 @@ def _run_monitor() -> None:
                             active_incident = None
                             incident_started_at = None
                             consecutive_clear = 0
+                else:
+                    # Unknown/provisional frames neither create nor resolve incidents.
+                    consecutive_alerts = 0
+                    consecutive_clear = 0
                 if PLAYBACK_SPEED > 0:
                     cadence = FRAME_INTERVAL_SECONDS / PLAYBACK_SPEED
                     stop_event.wait(max(0.0, cadence - (time.monotonic() - sample_started)))
@@ -275,7 +306,10 @@ def _run_monitor() -> None:
 @app.on_event("startup")
 def startup() -> None:
     global worker_thread
-    if FRAME_INTERVAL_SECONDS <= 0 or PLAYBACK_SPEED < 0 or ALERT_CONSECUTIVE_FRAMES < 1:
+    if (FRAME_INTERVAL_SECONDS <= 0 or PLAYBACK_SPEED < 0 or ALERT_CONSECUTIVE_FRAMES < 1
+            or CLEAR_CONSECUTIVE_FRAMES < 1 or MIN_HERD < 2
+            or HERD_SHAPE not in {"ellipse", "circle"} or HERD_ANCHOR not in {"center", "bottom"}
+            or HERD_ALERT_DELAY_SECONDS < 0 or HERD_SWITCH_SECONDS < 0):
         raise RuntimeError("Sampling interval and alert frame count must be positive; playback speed cannot be negative")
     worker_thread = threading.Thread(target=_run_monitor, name="herd-alert-worker", daemon=True)
     worker_thread.start()

@@ -6,9 +6,10 @@
 
 - `app/` — Vue, TypeScript, PWA и корисничкиот интерфејс.
 - `backend/monitor.py` — FastAPI сервис за обработени кадри, состојба и инциденти.
-- `backend/herd_alert_3d.py` — логика за процена на центарот и границата на стадото.
-- `backend/video_herd_pipeline.py` — offline YOLO анализа на видео.
-- `backend/herd_alert.py` — анализа на зачувани YOLO детекции.
+- `backend/herd_alert.py` — ажурирана image-space анализа со стабилни track ID-а, историја на стадото и временско потврдување.
+- `video_herd_pipeline_filtered.py` — offline pipeline со оптичка компензација на камерата, трагање и филтрирање на нестабилни детекции.
+- `herd_alert_3d.py` — изборни depth/homography режими за офлајн анализа.
+- `backend/video_herd_pipeline.py` — споделен YOLO loader и live tracking за backend-от.
 
 ## Стартување локално
 
@@ -77,4 +78,4 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 
 ## Azure deployment
 
-Push to `main` automatically deploys the Python API from `backend/` to the Azure App Service `cattle-api-6f3f62e7-se`. GitHub Actions authenticates with Azure using OpenID Connect (OIDC), so no publish profile or long-lived password is needed. Configure a federated identity credential for this repository and grant it the `Website Contributor` role scoped to the App Service. Store the resulting `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as GitHub Actions repository secrets. Until these values are set, the workflow skips deployment with a warning.
+Push to `main` automatically builds the frontend, packages it with the Python API from `backend/`, and deploys both to the Azure App Service `cattle-api-6f3f62e7-se`. GitHub Actions authenticates with Azure using OpenID Connect (OIDC), so no publish profile or long-lived password is needed. Configure a federated identity credential for this repository and grant it the `Website Contributor` role scoped to the App Service. Store the resulting `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as GitHub Actions repository secrets. Until these values are set, the workflow skips deployment with a warning.
