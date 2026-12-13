@@ -13,6 +13,7 @@ interface HealthFrame {
 const backendUrl = (import.meta.env.VITE_BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '')
 const state = ref<HealthCheckState | null>(null)
 const frames = ref<HealthFrame[]>([])
+const framesReady = ref(false)
 const currentFrameIndex = ref(0)
 const videoMode = ref<'source' | 'analysis'>('source')
 const sequencePlaying = ref(true)
@@ -66,7 +67,17 @@ async function loadFrames() {
   frames.value = Array.isArray(data.frames) ? data.frames as HealthFrame[] : []
   currentFrameIndex.value = 0
   videoVersion.value = Date.now()
-  if (frames.value.length) setVideoMode('analysis')
+  framesReady.value = false
+  if (frames.value.length) {
+    await Promise.all(frames.value.map(frame => new Promise<void>(resolve => {
+      const image = new Image()
+      image.onload = () => resolve()
+      image.onerror = () => resolve()
+      image.src = `${backendUrl}/api/v1/health-check/frames/${frame.frameIndex}.jpg?v=${videoVersion.value}`
+    })))
+    framesReady.value = true
+    setVideoMode('analysis')
+  }
 }
 
 async function refreshStatus() {
@@ -90,6 +101,7 @@ async function startAnalysis() {
   loading.value = true
   error.value = ''
   frames.value = []
+  framesReady.value = false
   stopSequence()
   setVideoMode('source')
   if (state.value) state.value = { ...state.value, status: 'running', report: null }
@@ -135,7 +147,7 @@ onUnmounted(() => {
 
   <section v-if="state?.videoAvailable" class="health-video-section">
     <div class="health-video card">
-      <img v-if="videoMode === 'analysis' && frameUrl" :key="frameUrl" :src="frameUrl" class="health-annotated-frame" alt="Кадар со скелетна анализа на кравата" />
+      <img v-if="videoMode === 'analysis' && frameUrl" :src="frameUrl" class="health-annotated-frame" alt="Кадар со скелетна анализа на кравата" decoding="async" />
       <video v-else :key="sourceVideoUrl" :src="sourceVideoUrl" controls autoplay muted loop playsinline preload="metadata" aria-label="Оригинално видео од кравата" />
     </div>
   </section>
@@ -144,8 +156,8 @@ onUnmounted(() => {
   <div class="health-video-actions">
     <button v-if="state?.status !== 'running' && state?.videoAvailable && state?.analyzerReady" class="health-run-button" :disabled="loading" @click="startAnalysis"><Play :size="17" /> {{ loading ? 'Се стартува…' : state?.status === 'completed' ? 'Анализирај повторно' : state?.status === 'error' ? 'Обиди се повторно' : 'Анализирај го клипот' }}</button>
     <button v-if="state?.status === 'running'" class="health-run-button" disabled><RefreshCw :size="17" class="spin" /> Се анализира клипот…</button>
-    <button v-if="state?.status === 'completed' && frames.length" class="health-overlay-toggle" :class="{ selected: videoMode === 'analysis' }" @click="setVideoMode(videoMode === 'analysis' ? 'source' : 'analysis')"><Activity :size="17" /> {{ videoMode === 'analysis' ? 'Оригинално видео' : 'Кадри со скелет' }}</button>
-    <button v-if="videoMode === 'analysis' && frames.length" class="health-overlay-toggle" @click="toggleSequence"><Pause v-if="sequencePlaying" :size="17" /><Play v-else :size="17" /> {{ sequencePlaying ? 'Пауза' : 'Продолжи' }}</button>
+    <button v-if="state?.status === 'completed' && framesReady" class="health-overlay-toggle" :class="{ selected: videoMode === 'analysis' }" @click="setVideoMode(videoMode === 'analysis' ? 'source' : 'analysis')"><Activity :size="17" /> {{ videoMode === 'analysis' ? 'Оригинално видео' : 'Кадри со скелет' }}</button>
+    <button v-if="videoMode === 'analysis' && framesReady" class="health-overlay-toggle" @click="toggleSequence"><Pause v-if="sequencePlaying" :size="17" /><Play v-else :size="17" /> {{ sequencePlaying ? 'Пауза' : 'Продолжи' }}</button>
   </div>
 
   <p v-if="error" class="health-error" role="alert">{{ error }}</p>

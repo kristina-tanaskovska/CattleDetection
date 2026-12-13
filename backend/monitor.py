@@ -517,7 +517,7 @@ def cattle_health_frame(frame_index: int) -> Response:
     frame_path = output_dir / "frames" / f"{frame_index:06d}.jpg"
     if not frame_path.is_file():
         raise HTTPException(status_code=404, detail="Frame not found")
-    return Response(content=frame_path.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    return Response(content=frame_path.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600, immutable"})
 
 
 @app.get("/api/v1/current-frame.jpg")
