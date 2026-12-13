@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: azure-app-service-production
@@ -17,27 +18,36 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      AZURE_WEBAPP_PUBLISH_PROFILE: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
     steps:
-      - name: Check Azure publish profile
-        id: profile
+      - name: Check Azure OIDC settings
+        id: oidc
         shell: bash
         run: |
-          if [[ -z "$AZURE_WEBAPP_PUBLISH_PROFILE" ]]; then
+          if [[ -z "$AZURE_CLIENT_ID" || -z "$AZURE_TENANT_ID" || -z "$AZURE_SUBSCRIPTION_ID" ]]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Azure deploy skipped. Add the AZURE_WEBAPP_PUBLISH_PROFILE repository secret to enable deployments."
+            echo "::warning::Azure deploy skipped. Add AZURE_CLIENT_ID, AZURE_TENANT_ID, and AZURE_SUBSCRIPTION_ID repository secrets after configuring GitHub OIDC in Azure."
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Check out repository
-        if: steps.profile.outputs.configured == 'true'
+        if: steps.oidc.outputs.configured == 'true'
         uses: actions/checkout@v4
 
+      - name: Sign in to Azure with OIDC
+        if: steps.oidc.outputs.configured == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
       - name: Deploy backend to Azure App Service
-        if: steps.profile.outputs.configured == 'true'
+        if: steps.oidc.outputs.configured == 'true'
         uses: azure/webapps-deploy@v3
         with:
           app-name: cattle-api-6f3f62e7-se
-          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
           package: ./backend

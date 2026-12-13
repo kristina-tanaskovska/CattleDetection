@@ -77,4 +77,4 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 
 ## Azure deployment
 
-Push to `main` automatically deploys the Python API from `backend/` to the Azure App Service `cattle-api-6f3f62e7-se`. GitHub Actions uses Azure's publish profile stored in the repository secret `AZURE_WEBAPP_PUBLISH_PROFILE`. Add the full contents of the downloaded publish profile under **Settings → Secrets and variables → Actions** in the GitHub repository. Keep the profile out of Git and chat messages.
+Push to `main` automatically deploys the Python API from `backend/` to the Azure App Service `cattle-api-6f3f62e7-se`. GitHub Actions authenticates with Azure using OpenID Connect (OIDC), so no publish profile or long-lived password is needed. Configure a federated identity credential for this repository and grant it the `Website Contributor` role scoped to the App Service. Store the resulting `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as GitHub Actions repository secrets. Until these values are set, the workflow skips deployment with a warning.
