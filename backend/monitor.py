@@ -373,3 +373,10 @@ def video(request: Request, token: str | None = Query(default=None)) -> Streamin
                 yield chunk
 
     return StreamingResponse(chunks(), status_code=status_code, media_type=content_type, headers=headers)
+
+
+FRONTEND_DIR = BACKEND / "static"
+if FRONTEND_DIR.is_dir():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
