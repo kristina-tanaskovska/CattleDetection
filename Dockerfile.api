@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir torch torchvision --index-url https://download.py
     && pip install --no-cache-dir -r requirements.txt
 
 COPY backend/monitor.py backend/herd_alert_3d.py backend/video_herd_pipeline.py ./backend/
+COPY backend/cattle_health ./backend/cattle_health
 RUN mkdir -p /app/data \
     && python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')"
 

@@ -60,11 +60,21 @@ VIDEO_ACCESS_TOKEN = os.getenv("VIDEO_ACCESS_TOKEN", "").strip()
 COW_CLASS_VALUE = os.getenv("COW_CLASS_ID", "").strip()
 COW_CLASS_ID = int(COW_CLASS_VALUE) if COW_CLASS_VALUE else None
 CORS_ORIGINS = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "*").split(",") if origin.strip()]
-HEALTH_VIDEO_VALUE = os.getenv("HEALTH_VIDEO_PATH", "").strip()
-HEALTH_VIDEO_PATH = Path(HEALTH_VIDEO_VALUE).expanduser().resolve() if HEALTH_VIDEO_VALUE else None
+HEALTH_VIDEO_PATH = configured_path(
+    "HEALTH_VIDEO_PATH",
+    BACKEND / "cattle_health" / "assets" / "lame_cow.mp4",
+)
 HEALTH_SCRIPT = BACKEND / "cattle_health" / "cattle_health_pipeline.py"
 HEALTH_PYTHON = os.getenv("HEALTH_PYTHON", sys.executable).strip() or sys.executable
-HEALTH_RESULTS_DIR = BACKEND / "data" / "health"
+# App Service mounts the deployed package read-only. /home/data is already a
+# writable, persistent location on Linux App Service and needs no extra resource.
+HEALTH_DATA_DIR = (
+    Path("/home/data/health")
+    if os.getenv("WEBSITE_SITE_NAME")
+    else BACKEND / "data" / "health"
+)
+HEALTH_RESULTS_DIR = HEALTH_DATA_DIR / "runs"
+HEALTH_MODELS_DIR = HEALTH_DATA_DIR / "models"
 
 app = FastAPI(title="Pasishte Herd Monitor", version="0.1.0")
 app.add_middleware(
@@ -166,10 +176,12 @@ def _run_health_analysis(output_dir: Path) -> None:
         env["PYTHONPATH"] = str(backend_venv_packages) + (os.pathsep + inherited_pythonpath if inherited_pythonpath else "")
     command = [
         HEALTH_PYTHON, str(HEALTH_SCRIPT), "--video", str(HEALTH_VIDEO_PATH),
-        "--coco", "--view", "side", "--fps", "8", "--save-frames", "--out-dir", str(output_dir), "--no-open",
+        "--coco", "--view", "side", "--fps", "8", "--save-frames", "--out-dir", str(output_dir),
+        "--models-dir", str(HEALTH_MODELS_DIR), "--no-open",
     ]
     try:
-        result = subprocess.run(command, cwd=BACKEND.parent, env=env, capture_output=True, text=True, timeout=900, check=False)
+        HEALTH_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(command, cwd=HEALTH_DATA_DIR, env=env, capture_output=True, text=True, timeout=900, check=False)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout or "Health analysis failed").strip()[-1800:]
             raise RuntimeError(detail)

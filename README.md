@@ -79,3 +79,5 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 ## Azure deployment
 
 Push to `main` automatically builds the frontend, packages it with the Python API from `backend/`, and deploys both to the Azure App Service `cattle-api-6f3f62e7-se`. GitHub Actions authenticates with Azure using OpenID Connect (OIDC), so no publish profile or long-lived password is needed. Configure a federated identity credential for this repository and grant it the `Website Contributor` role scoped to the App Service. Store the resulting `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as GitHub Actions repository secrets. Until these values are set, the workflow skips deployment with a warning.
+
+The health-check demo video and analyzer are packaged under `backend/cattle_health/`, so the existing deployment workflow includes them automatically. On Azure App Service, analysis output and downloaded model weights are stored under `/home/data/health`; local runs use `backend/data/health`. No Blob Storage or additional Azure app settings are required for the bundled demo clip.
