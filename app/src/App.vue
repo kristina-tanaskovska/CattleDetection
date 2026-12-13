@@ -143,7 +143,6 @@ onUnmounted(() => { window.removeEventListener('beforeinstallprompt', onInstall)
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#home" @click.prevent="go('home')"><span class="brand-mark"><CowMark /></span><span>Пасиште<small>СЛЕДЕЊЕ НА СТАДОТО</small></span></a>
-      <div class="header-right"><button class="icon-button" aria-label="Известувања" @click="go('alerts')"><Bell :size="21"/><b v-if="unread" class="badge">{{ unread }}</b></button></div>
     </header>
 
     <main class="main-content">
