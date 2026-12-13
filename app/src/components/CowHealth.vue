@@ -129,7 +129,7 @@ onUnmounted(() => {
 
 <template>
   <div class="page-heading">
-    <div><p class="eyebrow">ПОСМАТРАЊЕ НА ОДЕЊЕТО</p><h1>Проверка на здравје</h1></div>
+    <div><p class="eyebrow">НАБЉУДУВАЊЕ НА ДВИЖЕЊЕТО</p><h1>Проверка на здравје</h1></div>
     <HeartPulse :size="27" class="heading-icon" />
   </div>
 
