@@ -10,4 +10,4 @@ venv/
 *.py[cod]
 backend/data/
 results/
-.stack-data/
+data/

@@ -17,12 +17,12 @@ RUN pip install --no-cache-dir torch torchvision --index-url https://download.py
     && pip install --no-cache-dir -r requirements.txt
 
 COPY backend/monitor.py backend/herd_alert_3d.py backend/video_herd_pipeline.py ./backend/
-RUN mkdir -p /app/.stack-data \
+RUN mkdir -p /app/data \
     && python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')"
 
-ENV VIDEO_PATH=/app/.stack-data/drive-test-video.mp4 \
+ENV VIDEO_PATH=/app/data/drive-test-video.mp4 \
     MODEL_PATH=/app/yolo11n.pt \
-    DRIVE_FOLDER_PATH=/app/.stack-data/drive-folder \
+    DRIVE_FOLDER_PATH=/app/data/drive-folder \
     COW_CLASS_ID=19 \
     MODEL_IMAGE_SIZE=640
 

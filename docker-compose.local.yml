@@ -1,4 +1,4 @@
-# Local-only override. RepoRun uses docker-compose.yml directly and forbids ports.
+# Local-only override to publish the frontend on localhost:3000.
 services:
   frontend:
     ports:

@@ -6,9 +6,9 @@ services:
     cpus: 1.75
     mem_limit: 1792m
     environment:
-      - VIDEO_PATH=/app/.stack-data/drive-test-video.mp4
+      - VIDEO_PATH=/app/data/drive-test-video.mp4
       - MODEL_PATH=${MODEL_PATH:-/app/yolo11n.pt}
-      - DRIVE_FOLDER_PATH=/app/.stack-data/drive-folder
+      - DRIVE_FOLDER_PATH=/app/data/drive-folder
       - GOOGLE_DRIVE_FILE_ID=${GOOGLE_DRIVE_FILE_ID:-https://drive.google.com/drive/folders/1OyCP6U5bO7hJ2m4SU7EUryyfbnjd25zV?usp=drive_link}
       - COW_CLASS_ID=${COW_CLASS_ID:-19}
       - MODEL_IMAGE_SIZE=${MODEL_IMAGE_SIZE:-640}
@@ -20,7 +20,7 @@ services:
       - CLEAR_CONSECUTIVE_FRAMES=${CLEAR_CONSECUTIVE_FRAMES:-3}
       - VIDEO_LOOP=${VIDEO_LOOP:-true}
     volumes:
-      - ./.stack-data:/app/.stack-data
+      - ./data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 30s
