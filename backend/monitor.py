@@ -20,11 +20,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 
 BACKEND = Path(__file__).resolve().parent
-ROOT = BACKEND.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(BACKEND))
 load_dotenv(BACKEND / ".env")
 
-from backend.herd_alert import Detection, HerdHistory, analyze_herd, annotate
+from herd_alert import Detection, HerdHistory, analyze_herd, annotate
 from video_herd_pipeline import load_model, reset_tracker, track_frame
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))

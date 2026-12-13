@@ -19,7 +19,7 @@ import cv2
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from backend.herd_alert import Detection  # noqa: E402
+from herd_alert import Detection  # noqa: E402
 
 
 def load_model(model_path: Path, cow_class: int | None):
