@@ -377,6 +377,11 @@ def video(request: Request, token: str | None = Query(default=None)) -> Streamin
 
 FRONTEND_DIR = BACKEND / "static"
 if FRONTEND_DIR.is_dir():
+    from fastapi.responses import FileResponse
     from fastapi.staticfiles import StaticFiles
+
+    @app.get("/", include_in_schema=False)
+    def frontend_index() -> FileResponse:
+        return FileResponse(FRONTEND_DIR / "index.html")
 
     app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
