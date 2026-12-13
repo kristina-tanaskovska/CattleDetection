@@ -1,0 +1,43 @@
+name: Deploy API to Azure App Service
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-app-service-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      AZURE_WEBAPP_PUBLISH_PROFILE: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+    steps:
+      - name: Check Azure publish profile
+        id: profile
+        shell: bash
+        run: |
+          if [[ -z "$AZURE_WEBAPP_PUBLISH_PROFILE" ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Azure deploy skipped. Add the AZURE_WEBAPP_PUBLISH_PROFILE repository secret to enable deployments."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out repository
+        if: steps.profile.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Deploy backend to Azure App Service
+        if: steps.profile.outputs.configured == 'true'
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: cattle-api-6f3f62e7-se
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: ./backend

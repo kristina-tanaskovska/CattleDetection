@@ -74,3 +74,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 ```
 
 Отворете `http://localhost:3000`.
+
+## Azure deployment
+
+Push to `main` automatically deploys the Python API from `backend/` to the Azure App Service `cattle-api-6f3f62e7-se`. GitHub Actions uses Azure's publish profile stored in the repository secret `AZURE_WEBAPP_PUBLISH_PROFILE`. Add the full contents of the downloaded publish profile under **Settings → Secrets and variables → Actions** in the GitHub repository. Keep the profile out of Git and chat messages.
