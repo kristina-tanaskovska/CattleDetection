@@ -184,11 +184,6 @@ onUnmounted(() => {
         <div><dt>Временски прозорец</dt><dd>{{ seconds(track.window_seconds) }}</dd></div>
       </dl>
     </article>
-    <div class="health-summary-stats">
-      <div><strong>{{ state.report.frames }}</strong><span>кадри анализирани</span></div>
-      <div><strong>{{ state.report.pose_inferences }}</strong><span>проценки на положба</span></div>
-      <div><strong>{{ seconds(state.report.elapsed_seconds) }}</strong><span>време за обработка</span></div>
-    </div>
     <p class="health-disclaimer"><AlertTriangle :size="16" /> Ова е експериментален скрининг на движењето, не ветеринарна дијагноза. Недостигот на аларм не докажува дека кравата е здрава. Побарајте ветеринарна проверка.</p>
   </section>
   <section v-else-if="state?.status === 'idle' || state?.status === 'error'" class="health-status-card card" aria-live="polite">
