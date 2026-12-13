@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import json
 import os
 import subprocess
 import sys
@@ -165,7 +166,7 @@ def _run_health_analysis(output_dir: Path) -> None:
         env["PYTHONPATH"] = str(backend_venv_packages) + (os.pathsep + inherited_pythonpath if inherited_pythonpath else "")
     command = [
         HEALTH_PYTHON, str(HEALTH_SCRIPT), "--video", str(HEALTH_VIDEO_PATH),
-        "--coco", "--view", "side", "--fps", "8", "--out-dir", str(output_dir), "--no-open",
+        "--coco", "--view", "side", "--fps", "8", "--save-frames", "--out-dir", str(output_dir), "--no-open",
     ]
     try:
         result = subprocess.run(command, cwd=BACKEND.parent, env=env, capture_output=True, text=True, timeout=900, check=False)
@@ -475,6 +476,48 @@ def cattle_health_annotated_video(request: Request) -> StreamingResponse:
     if output_dir is None:
         raise HTTPException(status_code=503, detail="Annotated video is not ready")
     return _stream_video_file(request, output_dir / "annotated.mp4")
+
+
+@app.get("/api/v1/health-check/frames")
+def cattle_health_frames() -> dict[str, Any]:
+    with health_lock:
+        output_dir = health_output_dir
+        report = health_job.get("report")
+    if output_dir is None or not report:
+        raise HTTPException(status_code=503, detail="Health analysis is not ready")
+    frame_path = output_dir / "frames.jsonl"
+    if not frame_path.is_file():
+        raise HTTPException(status_code=404, detail="Analysis frames are not available")
+    selected_ids = {track["track_id"] for track in report.get("tracks", [])}
+    frames = []
+    for frame_index, line in enumerate(frame_path.read_text(encoding="utf-8").splitlines()):
+        row = json.loads(line)
+        cows = [cow for cow in row.get("cows", []) if cow.get("track_id") in selected_ids]
+        frames.append({
+            "frameIndex": frame_index,
+            "time_seconds": row["time_seconds"],
+            "width": row["width"],
+            "height": row["height"],
+            "cows": cows,
+        })
+    if len(frames) > 600:
+        step = (len(frames) - 1) / 599
+        frames = [frames[round(index * step)] for index in range(600)]
+    return {"frames": frames}
+
+
+@app.get("/api/v1/health-check/frames/{frame_index}.jpg")
+def cattle_health_frame(frame_index: int) -> Response:
+    if frame_index < 0:
+        raise HTTPException(status_code=404, detail="Frame not found")
+    with health_lock:
+        output_dir = health_output_dir
+    if output_dir is None:
+        raise HTTPException(status_code=503, detail="Health analysis is not ready")
+    frame_path = output_dir / "frames" / f"{frame_index:06d}.jpg"
+    if not frame_path.is_file():
+        raise HTTPException(status_code=404, detail="Frame not found")
+    return Response(content=frame_path.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/v1/current-frame.jpg")

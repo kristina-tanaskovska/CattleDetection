@@ -1,25 +1,73 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Activity, AlertTriangle, Check, CircleHelp, HeartPulse, Play, RefreshCw } from 'lucide-vue-next'
+import { Activity, AlertTriangle, Check, CircleHelp, HeartPulse, Pause, Play, RefreshCw } from 'lucide-vue-next'
 import type { HealthCheckState, HealthTrack } from '../types'
+
+interface HealthFrame {
+  frameIndex: number
+  time_seconds: number
+  width: number
+  height: number
+}
 
 const backendUrl = (import.meta.env.VITE_BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '')
 const state = ref<HealthCheckState | null>(null)
+const frames = ref<HealthFrame[]>([])
+const currentFrameIndex = ref(0)
+const videoMode = ref<'source' | 'analysis'>('source')
+const sequencePlaying = ref(true)
 const loading = ref(false)
 const error = ref('')
-const videoMode = ref<'source' | 'annotated'>('source')
 const videoVersion = ref(0)
 let pollTimer: number | undefined
+let sequenceTimer: number | undefined
 
 const tracks = computed(() => state.value?.report?.tracks || [])
 const issueTracks = computed(() => tracks.value.filter(track => track.status === 'possible_mobility_issue'))
 const evaluatedTracks = computed(() => tracks.value.filter(track => track.status !== 'insufficient_evidence'))
-const videoUrl = computed(() => {
-  const endpoint = videoMode.value === 'annotated' && state.value?.status === 'completed'
-    ? '/api/v1/health-check/annotated.mp4'
-    : '/api/v1/health-check/source.mp4'
-  return `${backendUrl}${endpoint}?v=${videoVersion.value}`
-})
+const currentFrame = computed(() => frames.value[currentFrameIndex.value])
+const frameUrl = computed(() => currentFrame.value
+  ? `${backendUrl}/api/v1/health-check/frames/${currentFrame.value.frameIndex}.jpg?v=${videoVersion.value}`
+  : '')
+const sourceVideoUrl = computed(() => `${backendUrl}/api/v1/health-check/source.mp4?v=${videoVersion.value}`)
+
+function frameIntervalMs() {
+  if (frames.value.length < 2) return 125
+  return Math.max(30, (frames.value[1].time_seconds - frames.value[0].time_seconds) * 1000)
+}
+function stopSequence() {
+  if (sequenceTimer) clearInterval(sequenceTimer)
+  sequenceTimer = undefined
+}
+function startSequence() {
+  stopSequence()
+  if (frames.value.length < 2 || !sequencePlaying.value) return
+  sequenceTimer = window.setInterval(() => {
+    currentFrameIndex.value = (currentFrameIndex.value + 1) % frames.value.length
+  }, frameIntervalMs())
+}
+function setVideoMode(mode: 'source' | 'analysis') {
+  videoMode.value = mode
+  if (mode === 'analysis') {
+    sequencePlaying.value = true
+    startSequence()
+  } else stopSequence()
+}
+function toggleSequence() {
+  sequencePlaying.value = !sequencePlaying.value
+  if (sequencePlaying.value) startSequence()
+  else stopSequence()
+}
+
+async function loadFrames() {
+  const response = await fetch(`${backendUrl}/api/v1/health-check/frames`, { cache: 'no-store' })
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.detail || 'Означените кадри не се достапни.')
+  frames.value = Array.isArray(data.frames) ? data.frames as HealthFrame[] : []
+  currentFrameIndex.value = 0
+  videoVersion.value = Date.now()
+  if (frames.value.length) setVideoMode('analysis')
+}
 
 async function refreshStatus() {
   try {
@@ -28,27 +76,31 @@ async function refreshStatus() {
     if (!response.ok) throw new Error(data.detail || 'Не може да се вчита здравствената проверка.')
     const previousStatus = state.value?.status
     state.value = data as HealthCheckState
-    if (state.value.status === 'completed' && previousStatus !== 'completed') {
-      videoMode.value = 'annotated'
-      videoVersion.value = Date.now()
-    }
     error.value = state.value.error || ''
+    if (state.value.status === 'completed' && (previousStatus !== 'completed' || !frames.value.length)) {
+      try { await loadFrames() } catch (err) { error.value = err instanceof Error ? err.message : 'Означените кадри не се достапни.' }
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Бекендот не е достапен.'
   }
 }
 
 async function startAnalysis() {
+  if (loading.value || state.value?.status === 'running') return
   loading.value = true
   error.value = ''
+  frames.value = []
+  stopSequence()
+  setVideoMode('source')
+  if (state.value) state.value = { ...state.value, status: 'running', report: null }
   try {
     const response = await fetch(`${backendUrl}/api/v1/health-check/run`, { method: 'POST' })
     const data = await response.json()
     if (!response.ok) throw new Error(data.detail || 'Анализата не може да започне.')
-    videoMode.value = 'source'
     await refreshStatus()
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Анализата не може да започне.'
+    if (state.value) state.value = { ...state.value, status: 'error' }
   } finally { loading.value = false }
 }
 
@@ -69,7 +121,10 @@ onMounted(() => {
   void refreshStatus()
   pollTimer = window.setInterval(() => void refreshStatus(), 2000)
 })
-onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
+onUnmounted(() => {
+  if (pollTimer) clearInterval(pollTimer)
+  stopSequence()
+})
 </script>
 
 <template>
@@ -77,6 +132,24 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
     <div><p class="eyebrow">ПОСМАТРАЊЕ НА ОДЕЊЕТО</p><h1>Проверка на здравје</h1></div>
     <HeartPulse :size="27" class="heading-icon" />
   </div>
+
+  <section v-if="state?.videoAvailable" class="health-video-section">
+    <div class="health-video card">
+      <img v-if="videoMode === 'analysis' && frameUrl" :key="frameUrl" :src="frameUrl" class="health-annotated-frame" alt="Кадар со скелетна анализа на кравата" />
+      <video v-else :key="sourceVideoUrl" :src="sourceVideoUrl" controls autoplay muted loop playsinline preload="metadata" aria-label="Оригинално видео од кравата" />
+    </div>
+  </section>
+  <div v-else class="health-video-empty empty-state card"><div class="calm-icon"><HeartPulse :size="21" /></div><strong>Нема видео за прикажување</strong><p>Проверете ја локалната патека во HEALTH_VIDEO_PATH.</p></div>
+
+  <div class="health-video-actions">
+    <button v-if="state?.status !== 'running' && state?.videoAvailable && state?.analyzerReady" class="health-run-button" :disabled="loading" @click="startAnalysis"><Play :size="17" /> {{ loading ? 'Се стартува…' : state?.status === 'completed' ? 'Анализирај повторно' : state?.status === 'error' ? 'Обиди се повторно' : 'Анализирај го клипот' }}</button>
+    <button v-if="state?.status === 'running'" class="health-run-button" disabled><RefreshCw :size="17" class="spin" /> Се анализира клипот…</button>
+    <button v-if="state?.status === 'completed' && frames.length" class="health-overlay-toggle" :class="{ selected: videoMode === 'analysis' }" @click="setVideoMode(videoMode === 'analysis' ? 'source' : 'analysis')"><Activity :size="17" /> {{ videoMode === 'analysis' ? 'Оригинално видео' : 'Кадри со скелет' }}</button>
+    <button v-if="videoMode === 'analysis' && frames.length" class="health-overlay-toggle" @click="toggleSequence"><Pause v-if="sequencePlaying" :size="17" /><Play v-else :size="17" /> {{ sequencePlaying ? 'Пауза' : 'Продолжи' }}</button>
+  </div>
+
+  <p v-if="error" class="health-error" role="alert">{{ error }}</p>
+  <p v-if="!state?.videoAvailable" class="health-inline-error">{{ state ? 'Локалното видео не е конфигурирано во бекендот.' : 'Се поврзуваме со бекендот…' }}</p>
 
   <section v-if="state?.status === 'completed' && state.report" class="health-report card" aria-live="polite">
     <div class="health-report-top">
@@ -91,7 +164,7 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
       {{ issueTracks.length ? `${issueTracks.length} следена крава има сигнал за преглед на движењето.` : evaluatedTracks.length ? 'Не е забележан сигнал во анализираниот прозорец на одење.' : 'Скриптата не доби доволно јасни и континуирани кадри за оценка.' }}
     </p>
     <article v-for="track in tracks" :key="track.track_id" class="health-track">
-      <div class="health-track-head"><strong>Крава {{ track.track_id }}</strong><span class="health-result" :class="track.status">{{ resultLabel(track) }}</span></div>
+      <div class="health-track-head"><strong>Крава во снимката</strong><span class="health-result" :class="track.status">{{ resultLabel(track) }}</span></div>
       <p>{{ track.reason }}</p>
       <dl class="health-features">
         <div v-for="(value, key) in track.features" :key="key"><dt>{{ featureLabel(String(key)) }}</dt><dd>{{ percent(value as number | null) }}</dd></div>
@@ -99,34 +172,15 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
         <div><dt>Временски прозорец</dt><dd>{{ seconds(track.window_seconds) }}</dd></div>
       </dl>
     </article>
+    <div class="health-summary-stats">
+      <div><strong>{{ state.report.frames }}</strong><span>кадри анализирани</span></div>
+      <div><strong>{{ state.report.pose_inferences }}</strong><span>проценки на положба</span></div>
+      <div><strong>{{ seconds(state.report.elapsed_seconds) }}</strong><span>време за обработка</span></div>
+    </div>
     <p class="health-disclaimer"><AlertTriangle :size="16" /> Ова е експериментален скрининг на движењето, не ветеринарна дијагноза. Недостигот на аларм не докажува дека кравата е здрава. Побарајте ветеринарна проверка.</p>
   </section>
-
-  <section v-else class="health-status-card card" aria-live="polite">
-    <div class="health-report-icon" :class="state?.status === 'running' ? 'working' : 'unknown'">
-      <RefreshCw v-if="state?.status === 'running'" :size="23" class="spin" />
-      <Activity v-else :size="23" />
-    </div>
-    <div class="health-status-copy">
-      <strong>{{ state?.status === 'running' ? 'Се анализира клипот…' : state?.status === 'error' ? 'Анализата не успеа' : 'Подготвено за проверка' }}</strong>
-      <p>{{ state?.status === 'running' ? 'Прво извршување може да преземе модел за проценка на пози.' : 'Анализата ги следи видливите точки и ритамот на одење.' }}</p>
-    </div>
-    <button v-if="state?.status !== 'running' && state?.videoAvailable && state?.analyzerReady" class="health-run-button" :disabled="loading" @click="startAnalysis"><Play :size="17" /> {{ loading ? 'Се стартува…' : state?.status === 'error' ? 'Обиди се повторно' : 'Анализирај го клипот' }}</button>
-    <p v-if="!state?.videoAvailable" class="health-inline-error">Локалното видео не е конфигурирано. Поставете HEALTH_VIDEO_PATH во бекендот.</p>
-    <p v-else-if="!state?.analyzerReady" class="health-inline-error">Скриптата за анализа не е достапна во бекендот.</p>
-  </section>
-
-  <p v-if="error" class="health-error" role="alert">{{ error }}</p>
-
-  <section class="health-video-section">
-    <div class="section-head"><div><p class="eyebrow">{{ videoMode === 'annotated' ? 'ВИДЕО СО ОЗНАКИ' : 'ОРИГИНАЛНА СНИМКА' }}</p><h2>{{ videoMode === 'annotated' ? 'Анализирани движења' : 'Крава во страничен поглед' }}</h2></div></div>
-    <div v-if="state?.videoAvailable" class="health-video card">
-      <video :key="videoUrl" :src="videoUrl" controls autoplay muted loop playsinline preload="metadata" aria-label="Видео од кравата за проверка на движењето" />
-    </div>
-    <div v-else class="empty-state card"><div class="calm-icon"><HeartPulse :size="21" /></div><strong>Нема видео за прикажување</strong><p>Додадете локална патека за снимката во конфигурацијата на бекендот.</p></div>
-    <div v-if="state?.status === 'completed'" class="health-video-switch" role="group" aria-label="Избор на видео">
-      <button :class="{ selected: videoMode === 'source' }" @click="videoMode = 'source'">Оригинал</button>
-      <button :class="{ selected: videoMode === 'annotated' }" @click="videoMode = 'annotated'">Со анализа</button>
-    </div>
+  <section v-else-if="state?.status === 'idle' || state?.status === 'error'" class="health-status-card card" aria-live="polite">
+    <div class="health-report-icon" :class="state.status === 'error' ? 'issue' : 'unknown'"><Activity :size="23" /></div>
+    <div class="health-status-copy"><strong>{{ state.status === 'error' ? 'Анализата не успеа' : 'Подготвено за проверка' }}</strong><p>Анализата ги следи видливите точки и ритамот на одење.</p></div>
   </section>
 </template>

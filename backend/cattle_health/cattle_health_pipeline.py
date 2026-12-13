@@ -249,6 +249,8 @@ def draw(im,box,key,pose,valid,res):
 
 def run(args, source, estimator, out, source_info):
     out.mkdir(parents=True,exist_ok=False); (out/'frames').mkdir(); (out/'evidence').mkdir()
+    source_frames_dir=out/'.source_frames'
+    if args.save_frames: source_frames_dir.mkdir()
     histories=defaultdict(deque); last_seen={}; track_stats=defaultdict(lambda:Counter()); best={}; count=0; inferences=0; writer=None; start=time.perf_counter(); last_status={}; all_keys=set()
     frame_log=(out/'frames.jsonl').open('w',encoding='utf-8')
     try:
@@ -295,8 +297,8 @@ def run(args, source, estimator, out, source_info):
                 if not writer.isOpened(): raise RuntimeError('Cannot create MP4 output')
                 video_size=(w,h)
             writer.write(drawn if (w,h)==video_size else cv2.resize(drawn,video_size))
-            if args.save_frames: save_image(out/'frames'/f'{count:06d}.jpg',drawn)
-            frame_log.write(json.dumps(dict(image=name,time_seconds=t,cows=cows),allow_nan=False)+'\n')
+            if args.save_frames: save_image(source_frames_dir/f'{count:06d}.jpg',im)
+            frame_log.write(json.dumps(dict(image=name,time_seconds=t,width=w,height=h,cows=cows),allow_nan=False)+'\n')
             count+=1
             if count%10==0: print(f'{count} frames, {inferences} poses, {time.perf_counter()-start:.1f}s',flush=True)
             # Bound rolling history memory when cows leave the scene.
@@ -306,7 +308,34 @@ def run(args, source, estimator, out, source_info):
         frame_log.close()
         if writer is not None: writer.release()
     if not count: raise RuntimeError('No frames selected; check --start / --duration and source')
-    tracks=[dict(track_id=key,counts=dict(track_stats[key]),**best[key]) for key in sorted(all_keys) if key in best]
+    candidates=[dict(track_id=key,counts=dict(track_stats[key]),**best[key]) for key in sorted(all_keys) if key in best]
+    # This health-check page is for one cow. Keep the track with the strongest
+    # usable temporal evidence instead of presenting one-frame duplicate boxes
+    # as additional animals.
+    tracks=[max(candidates,key=lambda tr:(tr['status']!='insufficient_evidence',tr['samples'],tr['window_seconds']))] if candidates else []
+    if args.save_frames:
+        selected_ids={track['track_id'] for track in tracks}
+        with (out/'frames.jsonl').open(encoding='utf-8') as source_log:
+            frame_rows=[json.loads(line) for line in source_log]
+        video_writer=cv2.VideoWriter(str(out/'annotated.mp4'),cv2.VideoWriter_fourcc(*'mp4v'),args.fps,video_size)
+        if not video_writer.isOpened(): video_writer=None
+        for index,row in enumerate(frame_rows):
+            image=read_image(source_frames_dir/f'{index:06d}.jpg')
+            for cow in row['cows']:
+                if cow['track_id'] not in selected_ids: continue
+                points=np.zeros((17,2),dtype=float); scores=np.zeros(17,dtype=float); valid=np.zeros(17,dtype=bool)
+                for point_index,key in enumerate(KEYS):
+                    value=cow.get('keypoints',{}).get(key)
+                    if value is not None:
+                        points[point_index]=value[:2]; scores[point_index]=value[2]; valid[point_index]=True
+                draw(image,cow['box_xyxy_px'],cow['track_id'],(points,scores),valid,cow)
+            cv2.putText(image,f'HEALTH SCREEN | {row["time_seconds"]:.2f}s | research only',(12,24),cv2.FONT_HERSHEY_SIMPLEX,.65,(255,255,255),2,cv2.LINE_AA)
+            save_image(out/'frames'/f'{index:06d}.jpg',image)
+            if video_writer is not None:
+                video_writer.write(image if image.shape[1::-1]==video_size else cv2.resize(image,video_size))
+            (source_frames_dir/f'{index:06d}.jpg').unlink(missing_ok=True)
+        if video_writer is not None: video_writer.release()
+        source_frames_dir.rmdir()
     report=dict(source=source_info,method='pretrained animal pose + unvalidated gait heuristics',pose_model=args.pose,frames=count,pose_inferences=inferences,elapsed_seconds=round(time.perf_counter()-start,2),settings={k:getattr(args,k) for k in ['fps','view','kpt_conf','min_box','window','min_seconds','asym_threshold','head_threshold','timing_threshold','min_motion','max_cows']},tracks=tracks,limitations='Not a diagnosis. Pose confidence is not disease probability. No spine curvature, lesion or infection classification. MP4 uses nominal requested FPS; use JSON timestamps for precise time.')
     dump(out/'health_report.json',report)
     with (out/'cow_summary.csv').open('w',encoding='utf-8-sig',newline='') as f:
