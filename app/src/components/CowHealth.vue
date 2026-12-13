@@ -154,7 +154,7 @@ onUnmounted(() => {
   <div v-else class="health-video-empty empty-state card"><div class="calm-icon"><HeartPulse :size="21" /></div><strong>Нема видео за прикажување</strong><p>Проверете ја локалната патека во HEALTH_VIDEO_PATH.</p></div>
 
   <div class="health-video-actions">
-    <button v-if="state?.status !== 'running' && state?.videoAvailable && state?.analyzerReady" class="health-run-button" :disabled="loading" @click="startAnalysis"><Play :size="17" /> {{ loading ? 'Се стартува…' : state?.status === 'completed' ? 'Анализирај повторно' : state?.status === 'error' ? 'Обиди се повторно' : 'Анализирај го клипот' }}</button>
+    <button v-if="state?.status !== 'running' && state?.videoAvailable && state?.analyzerReady" class="health-run-button" :disabled="loading" @click="startAnalysis"><Play :size="17" /> {{ loading ? 'Се стартува…' : state?.status === 'completed' ? 'Повтори анализа на здравје' : state?.status === 'error' ? 'Обиди се повторно' : 'Анализирај здравје' }}</button>
     <button v-if="state?.status === 'running'" class="health-run-button" disabled><RefreshCw :size="17" class="spin" /> Се анализира клипот…</button>
     <button v-if="state?.status === 'completed' && framesReady" class="health-overlay-toggle" :class="{ selected: videoMode === 'analysis' }" @click="setVideoMode(videoMode === 'analysis' ? 'source' : 'analysis')"><Activity :size="17" /> {{ videoMode === 'analysis' ? 'Оригинално видео' : 'Кадри со скелет' }}</button>
     <button v-if="videoMode === 'analysis' && framesReady" class="health-overlay-toggle" @click="toggleSequence"><Pause v-if="sequencePlaying" :size="17" /><Play v-else :size="17" /> {{ sequencePlaying ? 'Пауза' : 'Продолжи' }}</button>
