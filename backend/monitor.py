@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -58,6 +60,21 @@ VIDEO_ACCESS_TOKEN = os.getenv("VIDEO_ACCESS_TOKEN", "").strip()
 COW_CLASS_VALUE = os.getenv("COW_CLASS_ID", "").strip()
 COW_CLASS_ID = int(COW_CLASS_VALUE) if COW_CLASS_VALUE else None
 CORS_ORIGINS = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "*").split(",") if origin.strip()]
+HEALTH_VIDEO_PATH = configured_path(
+    "HEALTH_VIDEO_PATH",
+    BACKEND / "cattle_health" / "assets" / "lame_cow.mp4",
+)
+HEALTH_SCRIPT = BACKEND / "cattle_health" / "cattle_health_pipeline.py"
+HEALTH_PYTHON = os.getenv("HEALTH_PYTHON", sys.executable).strip() or sys.executable
+# App Service mounts the deployed package read-only. /home/data is already a
+# writable, persistent location on Linux App Service and needs no extra resource.
+HEALTH_DATA_DIR = (
+    Path("/home/data/health")
+    if os.getenv("WEBSITE_SITE_NAME")
+    else BACKEND / "data" / "health"
+)
+HEALTH_RESULTS_DIR = HEALTH_DATA_DIR / "runs"
+HEALTH_MODELS_DIR = HEALTH_DATA_DIR / "models"
 
 app = FastAPI(title="Pasishte Herd Monitor", version="0.1.0")
 app.add_middleware(
@@ -83,6 +100,9 @@ stop_event = threading.Event()
 active_video_path: Path | None = None
 monitor_ready = False
 monitor_error: str | None = None
+health_lock = threading.Lock()
+health_job: dict[str, Any] = {"status": "idle", "updatedAt": 0, "report": None, "error": ""}
+health_output_dir: Path | None = None
 
 
 def _drive_file_id(value: str) -> str:
@@ -145,6 +165,78 @@ def _publish_status(detections: list[dict[str, Any]], count: int, apart: int, st
     with frame_lock:
         latest_status = next_status
     log.debug("Published monitoring status %s (detected=%d, separated=%d)", status, count, apart)
+
+
+def _run_health_analysis(output_dir: Path) -> None:
+    global health_output_dir
+    env = os.environ.copy()
+    backend_venv_packages = BACKEND / ".venv" / "Lib" / "site-packages"
+    if backend_venv_packages.is_dir():
+        inherited_pythonpath = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = str(backend_venv_packages) + (os.pathsep + inherited_pythonpath if inherited_pythonpath else "")
+    command = [
+        HEALTH_PYTHON, str(HEALTH_SCRIPT), "--video", str(HEALTH_VIDEO_PATH),
+        "--coco", "--view", "side", "--fps", "8", "--save-frames", "--out-dir", str(output_dir),
+        "--models-dir", str(HEALTH_MODELS_DIR), "--no-open",
+    ]
+    try:
+        HEALTH_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run(command, cwd=HEALTH_DATA_DIR, env=env, capture_output=True, text=True, timeout=900, check=False)
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "Health analysis failed").strip()[-1800:]
+            raise RuntimeError(detail)
+        report_path = output_dir / "health_report.json"
+        if not report_path.is_file():
+            raise RuntimeError("Health analysis finished without a report")
+        import json
+
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        report.pop("source", None)
+        with health_lock:
+            health_output_dir = output_dir
+            health_job.update(status="completed", updatedAt=int(time.time() * 1000), report=report, error="")
+    except Exception as exc:
+        log.exception("Cattle health analysis failed")
+        with health_lock:
+            health_job.update(status="error", updatedAt=int(time.time() * 1000), report=None, error=str(exc))
+
+
+def _stream_video_file(request: Request, path: Path) -> StreamingResponse:
+    if not path.is_file():
+        raise HTTPException(status_code=503, detail="Video is not ready")
+    size = path.stat().st_size
+    content_type = mimetypes.guess_type(path.name)[0] or "video/mp4"
+    range_header = request.headers.get("range")
+    start, end, status_code = 0, size - 1, 200
+    headers = {"Accept-Ranges": "bytes", "Content-Length": str(size), "Cache-Control": "no-store"}
+    if range_header:
+        try:
+            unit, value = range_header.split("=", 1)
+            if unit != "bytes":
+                raise ValueError
+            start_text, end_text = value.split("-", 1)
+            start = int(start_text) if start_text else max(0, size - int(end_text))
+            end = min(size - 1, int(end_text)) if end_text else size - 1
+            if start > end or start >= size:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(status_code=416, detail="Invalid byte range", headers={"Content-Range": f"bytes */{size}"})
+        status_code = 206
+        headers["Content-Length"] = str(end - start + 1)
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+
+    def chunks():
+        with path.open("rb") as file:
+            file.seek(start)
+            remaining = end - start + 1
+            while remaining:
+                chunk = file.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                yield chunk
+
+    return StreamingResponse(chunks(), status_code=status_code, media_type=content_type, headers=headers)
 
 
 def _save_incident(outside_cows: list[dict[str, Any]], detected_count: int) -> str:
@@ -353,6 +445,91 @@ def acknowledge_incident(incident_id: str) -> dict[str, bool]:
         incident["status"] = "ACKNOWLEDGED"
         incident["acknowledgedAt"] = int(time.time() * 1000)
     return {"ok": True}
+
+
+@app.get("/api/v1/health-check")
+def cattle_health_status() -> dict[str, Any]:
+    with health_lock:
+        return {
+            **health_job,
+            "videoAvailable": bool(HEALTH_VIDEO_PATH and HEALTH_VIDEO_PATH.is_file()),
+            "analyzerReady": HEALTH_SCRIPT.is_file(),
+        }
+
+
+@app.post("/api/v1/health-check/run", status_code=202)
+def start_cattle_health_check() -> dict[str, str]:
+    global health_output_dir
+    if not HEALTH_VIDEO_PATH or not HEALTH_VIDEO_PATH.is_file():
+        raise HTTPException(status_code=503, detail="Set HEALTH_VIDEO_PATH to a local cow video")
+    if not HEALTH_SCRIPT.is_file():
+        raise HTTPException(status_code=503, detail="Cattle health analyzer is not installed")
+    with health_lock:
+        if health_job["status"] == "running":
+            raise HTTPException(status_code=409, detail="Health analysis is already running")
+        output_dir = HEALTH_RESULTS_DIR / f"health_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        health_output_dir = None
+        health_job.update(status="running", updatedAt=int(time.time() * 1000), report=None, error="")
+        threading.Thread(target=_run_health_analysis, args=(output_dir,), name="cattle-health-analysis", daemon=True).start()
+    return {"status": "running"}
+
+
+@app.get("/api/v1/health-check/source.mp4")
+def cattle_health_source_video(request: Request) -> StreamingResponse:
+    if not HEALTH_VIDEO_PATH:
+        raise HTTPException(status_code=503, detail="Set HEALTH_VIDEO_PATH to a local cow video")
+    return _stream_video_file(request, HEALTH_VIDEO_PATH)
+
+
+@app.get("/api/v1/health-check/annotated.mp4")
+def cattle_health_annotated_video(request: Request) -> StreamingResponse:
+    with health_lock:
+        output_dir = health_output_dir
+    if output_dir is None:
+        raise HTTPException(status_code=503, detail="Annotated video is not ready")
+    return _stream_video_file(request, output_dir / "annotated.mp4")
+
+
+@app.get("/api/v1/health-check/frames")
+def cattle_health_frames() -> dict[str, Any]:
+    with health_lock:
+        output_dir = health_output_dir
+        report = health_job.get("report")
+    if output_dir is None or not report:
+        raise HTTPException(status_code=503, detail="Health analysis is not ready")
+    frame_path = output_dir / "frames.jsonl"
+    if not frame_path.is_file():
+        raise HTTPException(status_code=404, detail="Analysis frames are not available")
+    selected_ids = {track["track_id"] for track in report.get("tracks", [])}
+    frames = []
+    for frame_index, line in enumerate(frame_path.read_text(encoding="utf-8").splitlines()):
+        row = json.loads(line)
+        cows = [cow for cow in row.get("cows", []) if cow.get("track_id") in selected_ids]
+        frames.append({
+            "frameIndex": frame_index,
+            "time_seconds": row["time_seconds"],
+            "width": row["width"],
+            "height": row["height"],
+            "cows": cows,
+        })
+    if len(frames) > 600:
+        step = (len(frames) - 1) / 599
+        frames = [frames[round(index * step)] for index in range(600)]
+    return {"frames": frames}
+
+
+@app.get("/api/v1/health-check/frames/{frame_index}.jpg")
+def cattle_health_frame(frame_index: int) -> Response:
+    if frame_index < 0:
+        raise HTTPException(status_code=404, detail="Frame not found")
+    with health_lock:
+        output_dir = health_output_dir
+    if output_dir is None:
+        raise HTTPException(status_code=503, detail="Health analysis is not ready")
+    frame_path = output_dir / "frames" / f"{frame_index:06d}.jpg"
+    if not frame_path.is_file():
+        raise HTTPException(status_code=404, detail="Frame not found")
+    return Response(content=frame_path.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600, immutable"})
 
 
 @app.get("/api/v1/current-frame.jpg")

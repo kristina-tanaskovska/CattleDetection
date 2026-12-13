@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Bell, Check, ChevronRight, CircleHelp, Clock3, CloudOff, Eye, Home, Languages, Settings, Smartphone, Video, WifiOff, X } from 'lucide-vue-next'
+import { Bell, Check, ChevronRight, CircleHelp, Clock3, CloudOff, Eye, HeartPulse, Home, Languages, Settings, Smartphone, Video, WifiOff, X } from 'lucide-vue-next'
 import type { AlertStatus, Incident, MonitoringStatus, Page } from './types'
 import FeedPlayer from './components/FeedPlayer.vue'
 import CowMark from './components/CowMark.vue'
+import CowHealth from './components/CowHealth.vue'
 
 const page = ref<Page>('home')
 const farmName = ref('')
@@ -167,6 +168,10 @@ onUnmounted(() => { window.removeEventListener('beforeinstallprompt', onInstall)
         <div class="metric-row compact"><article class="metric-card"><span>Во стадото</span><strong>{{ displayedHerdCount }}</strong></article><article class="metric-card"><span>Надвор од стадото</span><strong :class="separated ? 'text-amber' : ''">{{ displayedSeparated }}</strong></article></div>
       </template>
 
+      <template v-else-if="page === 'health'">
+        <CowHealth />
+      </template>
+
       <template v-else-if="page === 'alerts'">
         <div class="page-heading"><div><p class="eyebrow">ИЗВЕСТУВАЊА</p><h1>Аларми</h1></div><span v-if="unread" class="unread-count">{{ unread }} нови</span></div>
         <section v-if="selected" class="selected-incident card"><button class="back-link" @click="selected = null">← Сите аларми</button><div class="section-head"><h2>{{ selected.title }}</h2><span class="pill" :class="selected.status === 'RESOLVED' ? 'resolved' : 'critical'">{{ statusLabel(selected.status) }}</span></div><p class="incident-time"><Clock3 :size="16"/> {{ fmt(selected.detectedAt) }}</p><div class="incident-tracking"><span>Временен број за следење</span><strong>{{ selected.trackingId }}</strong></div><dl><div><dt>Фарма</dt><dd>{{ selected.farm }}</dd></div><div><dt>Камера</dt><dd>{{ selected.camera }}</dd></div><div><dt>Одвоена</dt><dd>{{ selected.durationMinutes }} минути</dd></div></dl><p class="incident-description">{{ selected.description }}</p><button class="primary-button" @click="go('live')"><Video :size="19"/> Прегледај во живо</button><button v-if="selected.status !== 'RESOLVED' && !selected.seen" class="outline-button full" @click="markSeen(selected!)"><Check :size="18"/> Означи како видено</button><div v-else-if="selected.status === 'RESOLVED'" class="resolved-note"><Check :size="17"/> Овој аларм е разрешен</div><div v-else class="resolved-note"><Check :size="17"/> Алармот е виден и останува активен додека кравата не се врати.</div></section>
@@ -185,7 +190,7 @@ onUnmounted(() => { window.removeEventListener('beforeinstallprompt', onInstall)
       </template>
     </main>
 
-    <nav class="bottom-nav" aria-label="Главна навигација"><button :class="{ active: page === 'home' }" @click="go('home')"><Home/><span>Дома</span></button><button :class="{ active: page === 'live' }" @click="go('live')"><Video/><span>Камера</span></button><button :class="{ active: page === 'alerts' }" @click="go('alerts')"><span class="nav-icon"><Bell/><b v-if="unread" class="badge nav-badge">{{ unread }}</b></span><span>Аларми</span></button><button :class="{ active: page === 'settings' }" @click="go('settings')"><Settings/><span>Поставки</span></button></nav>
+    <nav class="bottom-nav" aria-label="Главна навигација"><button :class="{ active: page === 'home' }" @click="go('home')"><Home/><span>Дома</span></button><button :class="{ active: page === 'live' }" @click="go('live')"><Video/><span>Камера</span></button><button :class="{ active: page === 'health' }" @click="go('health')"><HeartPulse/><span>Здравје</span></button><button :class="{ active: page === 'alerts' }" @click="go('alerts')"><span class="nav-icon"><Bell/><b v-if="unread" class="badge nav-badge">{{ unread }}</b></span><span>Аларми</span></button><button :class="{ active: page === 'settings' }" @click="go('settings')"><Settings/><span>Поставки</span></button></nav>
     <Transition><div v-if="toast" class="toast" role="status">{{ toast }}<button aria-label="Затвори" @click="toast = ''"><X :size="17"/></button></div></Transition>
     <div v-if="modal" class="modal-scrim" @click.self="modal = false"><section class="help-modal card"><button class="modal-close" aria-label="Затвори" @click="modal = false"><X/></button><div class="help-mark"><CircleHelp :size="25"/></div><h2>Тука сме да помогнем</h2><p>Пасиште ви известува кога кравите ќе се оддалечат од стадото.</p><ol><li>На почетниот екран проверете го статусот на стадото.</li><li>Во „Камера“ прегледајте го пасиштето.</li><li>Во „Аларми“ означете дека сте го виделе известувањето.</li></ol><p class="help-foot">За поддршка, обратете се кај администраторот на вашата фарма.</p><button class="primary-button" @click="modal = false">Разбирам</button></section></div>
   </div>
