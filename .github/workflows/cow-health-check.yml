@@ -24,8 +24,12 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install CPU-only self-test dependencies
-        run: python -m pip install numpy scipy opencv-python-headless
+      - name: Install backend runtime dependencies
+        run: python -m pip install -r backend/requirements.txt
+
+      - name: Smoke-test API dependencies and bundled video
+        run: |
+          PYTHONPATH=backend python -c "import monitor, onnxruntime, rtmlib; assert monitor.HEALTH_VIDEO_PATH.is_file(); assert monitor.HEALTH_SCRIPT.is_file(); print('API imports and bundled health video are ready')"
 
       - name: Run synthetic cattle health self-test
         run: python backend/cattle_health/cattle_health_pipeline.py --self-test
